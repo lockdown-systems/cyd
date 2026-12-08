@@ -44,7 +44,15 @@ export interface FailedScriptDiagnostic {
 export interface WebviewDiagnosticsSnapshot {
   entries: WebviewDiagnostic[];
   failedScript: FailedScriptDiagnostic | null;
+  /**
+   * Where the page was in its load lifecycle when the snapshot was taken:
+   * `unknown` before the first load starts, `loading` while a load is in
+   * flight, `ready` once `dom-ready`/`did-stop-loading` fired.
+   */
+  loadPhase: WebviewLoadPhase;
 }
+
+export type WebviewLoadPhase = "unknown" | "loading" | "ready";
 
 /** Keep in step with the cap on the in-memory log buffer in BaseViewModel. */
 const MAX_DIAGNOSTIC_ENTRIES = 20;
@@ -178,6 +186,7 @@ function scriptNameMatches(basename: string, name: string): boolean {
 export class WebviewDiagnostics {
   private entries: WebviewDiagnostic[] = [];
   private failedScriptName: string | null = null;
+  private loadPhase: WebviewLoadPhase = "unknown";
   private webview: WebviewTag | null = null;
   private listeners: Array<{
     name: string;
@@ -193,6 +202,17 @@ export class WebviewDiagnostics {
     this.webview = webview;
     this.entries = [];
     this.failedScriptName = null;
+    this.loadPhase = "unknown";
+
+    this.listen("did-start-loading", (() => {
+      this.loadPhase = "loading";
+    }) as (event: never) => void);
+
+    const markReady = (() => {
+      this.loadPhase = "ready";
+    }) as (event: never) => void;
+    this.listen("did-stop-loading", markReady);
+    this.listen("dom-ready", markReady);
 
     this.listen("console-message", ((event: {
       level?: number;
@@ -276,6 +296,7 @@ export class WebviewDiagnostics {
     return {
       entries: [...this.entries],
       failedScript: this.resolveFailedScript(),
+      loadPhase: this.loadPhase,
     };
   }
 

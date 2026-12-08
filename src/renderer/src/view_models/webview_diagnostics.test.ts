@@ -353,6 +353,59 @@ describe("WebviewDiagnostics", () => {
     }).not.toThrow();
   });
 
+  it("reports the load phase as unknown before any load begins", () => {
+    const { webview } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    expect(diagnostics.snapshot().loadPhase).toBe("unknown");
+  });
+
+  it("reports loading between did-start-loading and did-stop-loading", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("loading");
+
+    emit("did-stop-loading", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("ready");
+  });
+
+  it("reports ready once dom-ready fires", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    emit("dom-ready", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("ready");
+  });
+
+  it("reports loading again when a new load starts after one finished", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    emit("did-stop-loading", {});
+    emit("did-start-loading", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("loading");
+  });
+
+  it("resets the load phase when re-attached to a webview", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+
+    const second = createEmittableWebview();
+    diagnostics.attach(second.webview);
+    expect(diagnostics.snapshot().loadPhase).toBe("unknown");
+  });
+
   it("stops recording after detach", () => {
     const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();

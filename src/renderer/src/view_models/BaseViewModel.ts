@@ -34,6 +34,8 @@ export type ErrorReportPageContext = {
    * Attached by the browser-automation layer; the core just passes it along.
    */
   webviewDiagnostics?: WebviewDiagnosticsSnapshot;
+  /** The webContents id of the embedded browser, when available. */
+  webContentsId?: number;
 };
 
 /**
@@ -219,6 +221,11 @@ export class BaseViewModel {
     // Add webview diagnostics to sensitive context data
     if (pageContext.webviewDiagnostics !== undefined) {
       sensitiveContextData.webviewDiagnostics = pageContext.webviewDiagnostics;
+    }
+
+    // Add the webview's webContents id, when there is one
+    if (pageContext.webContentsId !== undefined) {
+      sensitiveContextData.webContentsId = pageContext.webContentsId;
     }
 
     // Create the error

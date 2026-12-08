@@ -351,6 +351,73 @@ describe("BrowserViewModel", () => {
       );
     });
 
+    it("attaches the webContentsId and load phase to the error report", async () => {
+      const { webview, emit } = createEmittableWebview();
+
+      const vm = new BrowserViewModel(
+        createMockAccount({ type: "X" }),
+        createMockEmitter(),
+      );
+      const initPromise = vm.init(webview);
+      await vi.waitFor(() => {
+        expect(webview.addEventListener).toHaveBeenCalledWith(
+          "dom-ready",
+          expect.any(Function),
+        );
+      });
+      emit("dom-ready", {});
+      await initPromise;
+
+      emit("did-start-loading", {});
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const [, , , , , , sensitiveContext] = vi.mocked(
+        window.electron.database.createErrorReport,
+      ).mock.calls[0];
+      const parsed = JSON.parse(sensitiveContext as string);
+      expect(parsed.webContentsId).toBe(1);
+      expect(parsed.webviewDiagnostics.loadPhase).toBe("loading");
+    });
+
+    it("omits the webContentsId once the webview is gone, but still reports", async () => {
+      const vm = createMockBrowserViewModel();
+      vm.destroy();
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const [, , , , , , sensitiveContext] = vi.mocked(
+        window.electron.database.createErrorReport,
+      ).mock.calls[0];
+      const parsed = JSON.parse(sensitiveContext as string);
+      expect(parsed).not.toHaveProperty("webContentsId");
+      expect(parsed).not.toHaveProperty("currentURL");
+    });
+
+    it("still produces a report when the webview throws while being inspected", async () => {
+      const vm = createMockBrowserViewModel();
+      const webview = vm.getWebview()!;
+      vi.mocked(webview.getWebContentsId).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+      vi.mocked(webview.getURL).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      expect(window.electron.database.createErrorReport).toHaveBeenCalledTimes(
+        1,
+      );
+      const [, , , , , , sensitiveContext] = vi.mocked(
+        window.electron.database.createErrorReport,
+      ).mock.calls[0];
+      const parsed = JSON.parse(sensitiveContext as string);
+      expect(parsed).not.toHaveProperty("webContentsId");
+      expect(parsed).not.toHaveProperty("currentURL");
+      expect(parsed).toHaveProperty("webviewDiagnostics");
+    });
+
     it("attaches no page once the webview is gone", async () => {
       const vm = createMockBrowserViewModel();
       vm.showBrowser = true;
