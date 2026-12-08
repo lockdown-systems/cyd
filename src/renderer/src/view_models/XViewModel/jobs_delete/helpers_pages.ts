@@ -3,6 +3,7 @@ import { TimeoutError, URLChangedError } from "../../BaseViewModel";
 import { AutomationErrorType } from "../../../automation_errors";
 import { formatError } from "../../../util";
 import { UNFOLLOW_BUTTON_SELECTOR } from "./helpers_shared";
+import { withRedirectContext } from "../redirect_context";
 
 /**
  * Load the following page and wait for following users to appear
@@ -60,11 +61,17 @@ export async function unfollowEveryoneLoadPage(
   }
 
   if (!success) {
-    await vm.error(errorType, {
-      error: formatError(error as Error),
-      currentURL: vm.webview?.getURL(),
-      newURL: newURL,
-    });
+    await vm.error(
+      errorType,
+      withRedirectContext(
+        {
+          error: formatError(error as Error),
+          currentURL: vm.webview?.getURL(),
+          newURL: newURL,
+        },
+        error,
+      ),
+    );
     return true;
   }
 

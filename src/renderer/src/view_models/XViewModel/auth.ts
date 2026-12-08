@@ -3,9 +3,15 @@ import { URLChangedError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
 import { formatError } from "../../util";
 import type { XUserInfo } from "../../types_x";
+import { withRedirectContext } from "./redirect_context";
 
 export async function login(vm: XViewModel): Promise<void> {
   vm.showBrowser = true;
+
+  // Reset login progress markers for this attempt; they are carried into any
+  // redirectContext captured while logging in
+  vm.loginCompleted = false;
+  vm.viewerFetched = false;
 
   vm.log("login", "logging in");
 
@@ -30,9 +36,12 @@ export async function login(vm: XViewModel): Promise<void> {
     if (e instanceof URLChangedError) {
       await vm.error(
         AutomationErrorType.X_login_URLChanged,
-        {
-          error: formatError(e as Error),
-        },
+        withRedirectContext(
+          {
+            error: formatError(e as Error),
+          },
+          e,
+        ),
         {
           currentURL: vm.webview?.getURL(),
         },
@@ -40,9 +49,12 @@ export async function login(vm: XViewModel): Promise<void> {
     } else {
       await vm.error(
         AutomationErrorType.X_login_WaitingForURLFailed,
-        {
-          error: formatError(e as Error),
-        },
+        withRedirectContext(
+          {
+            error: formatError(e as Error),
+          },
+          e,
+        ),
         {
           currentURL: vm.webview?.getURL(),
         },
@@ -52,6 +64,7 @@ export async function login(vm: XViewModel): Promise<void> {
 
   // We're logged in
   vm.log("login", "login succeeded");
+  vm.loginCompleted = true;
   vm.showAutomationNotice = true;
   await vm.sleep(1000);
 
@@ -79,6 +92,9 @@ export async function login(vm: XViewModel): Promise<void> {
   }
 
   const userInfo: XUserInfo | null = await vm.graphqlGetViewerUser();
+  if (userInfo !== null) {
+    vm.viewerFetched = true;
+  }
   if (userInfo === null) {
     await vm.error(AutomationErrorType.X_login_GetViewerUserFailed, {
       error: "userInfo is null",

@@ -14,6 +14,7 @@ import { getJobsType } from "../../util";
 import type { Account, XJob } from "../../../../shared_types";
 import { createTestTranslator } from "../../test_util";
 import { AutomationErrorType } from "../../automation_errors";
+import { URLChangedError } from "../BaseViewModel";
 
 // Mock all helper modules
 vi.mock("./auth");
@@ -749,6 +750,70 @@ describe("XViewModel", () => {
       expect(vm.error).toHaveBeenCalled();
       const errorCall = vi.mocked(vm.error).mock.calls[0];
       expect(errorCall[0]).toMatch(/runJob.*UnknownError/i);
+    });
+
+    it("State.RunJobs - error report includes redirectContext from the thrown error", async () => {
+      vm.state = State.RunJobs;
+      vm.jobs = [{ jobType: "login", status: "pending" } as XJob];
+
+      const redirectContext = {
+        state: "RunJobs",
+        expectedRoute: "/home",
+        actualRouteClass: "premium",
+        hasVisibleSecurityPrompt: false,
+        loginCompleted: true,
+        viewerFetched: true,
+      };
+      const urlChangedError = new URLChangedError(
+        "https://x.com/home",
+        "https://x.com/i/premium_sign_up",
+        [],
+        redirectContext,
+      );
+      vi.mocked(Helpers.runJobLogin).mockRejectedValue(urlChangedError);
+      vi.mocked(Helpers.syncProgress).mockResolvedValue(undefined);
+
+      await vm.run();
+
+      expect(vm.error).toHaveBeenCalled();
+      const errorCall = vi.mocked(vm.error).mock.calls[0];
+      expect(errorCall[0]).toBe(AutomationErrorType.x_runJob_UnknownError);
+      expect(errorCall[1]).toMatchObject({ redirectContext });
+    });
+
+    it("buildURLChangedError builds a redacted context from the VM state", async () => {
+      vm.state = State.Login;
+      vm.loginCompleted = false;
+      vm.viewerFetched = false;
+      vm.webview = {
+        getURL: () => "https://x.com/account/access",
+        executeJavaScript: vi
+          .fn()
+          .mockResolvedValue(
+            "Unusual activity detected. Verify your identity to continue.",
+          ),
+      } as unknown as XViewModel["webview"];
+
+      const error = await (
+        vm as unknown as {
+          buildURLChangedError: (
+            expectedURL: string,
+            actualURL: string,
+          ) => Promise<URLChangedError>;
+        }
+      ).buildURLChangedError(
+        "https://x.com/someuser/following?foo=secret",
+        "https://x.com/account/access",
+      );
+
+      expect(error.redirectContext).toEqual({
+        state: State.Login,
+        expectedRoute: "/<handle>/following",
+        actualRouteClass: "account-access",
+        hasVisibleSecurityPrompt: true,
+        loginCompleted: false,
+        viewerFetched: false,
+      });
     });
 
     it("State.RunJobs - progress reset", async () => {

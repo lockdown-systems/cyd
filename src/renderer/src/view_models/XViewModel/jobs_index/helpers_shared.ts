@@ -2,6 +2,7 @@ import type { XViewModel } from "../view_model";
 import { TimeoutError, URLChangedError } from "../../BaseViewModel";
 import { AutomationErrorType } from "../../../automation_errors";
 import { formatError } from "../../../util";
+import { withRedirectContext } from "../redirect_context";
 import {
   indexTweetsHandleRateLimit,
   indexTweetsCheckForSomethingWrong,
@@ -83,10 +84,13 @@ export async function indexContentWaitForInitialLoad(
       const newURL = vm.webview?.getURL();
       await vm.error(
         errorTypeURLChanged,
-        {
-          newURL: newURL,
-          error: formatError(e as Error),
-        },
+        withRedirectContext(
+          {
+            newURL: newURL,
+            error: formatError(e as Error),
+          },
+          e,
+        ),
         {
           currentURL: vm.webview?.getURL(),
         },
