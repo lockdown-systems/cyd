@@ -365,6 +365,75 @@ describe("BrowserViewModel", () => {
         "currentURL",
       );
     });
+
+    it("attaches webview diagnostics captured before the failure", async () => {
+      const handlers = new Map<string, Array<(event: unknown) => void>>();
+      const webview = createMockWebview();
+      webview.addEventListener = vi.fn(
+        (name: string, handler: (event: unknown) => void) => {
+          const list = handlers.get(name) ?? [];
+          list.push(handler);
+          handlers.set(name, list);
+        },
+      ) as never;
+      webview.removeEventListener = vi.fn(
+        (name: string, handler: (event: unknown) => void) => {
+          const list = handlers.get(name) ?? [];
+          handlers.set(
+            name,
+            list.filter((h) => h !== handler),
+          );
+        },
+      ) as never;
+      const emit = (name: string, event: unknown) => {
+        for (const handler of [...(handlers.get(name) ?? [])]) {
+          handler(event);
+        }
+      };
+
+      const vm = new BrowserViewModel(
+        createMockAccount({ type: "X" }),
+        createMockEmitter(),
+      );
+      const initPromise = vm.init(webview);
+      await vi.waitFor(() => {
+        expect(webview.addEventListener).toHaveBeenCalledWith(
+          "dom-ready",
+          expect.any(Function),
+        );
+      });
+      emit("dom-ready", {});
+      await initPromise;
+
+      emit("console-message", {
+        level: 3,
+        message:
+          "Failed to load resource: the server responded with a status of 404 ()",
+        line: 0,
+        sourceId: "https://abs.twimg.com/vendor-9f31.js",
+      });
+      emit("did-navigate", {
+        url: "https://x.com/i/flow/login?failedScript=vendor",
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const [, , , , , , sensitiveContext] = vi.mocked(
+        window.electron.database.createErrorReport,
+      ).mock.calls[0];
+      const parsed = JSON.parse(sensitiveContext as string);
+      expect(parsed.webviewDiagnostics.failedScript).toEqual({
+        name: "vendor",
+        origin: "cdn",
+        scriptUrl: "https://abs.twimg.com/vendor-9f31.js",
+        httpStatus: 404,
+      });
+      expect(
+        parsed.webviewDiagnostics.entries.some(
+          (entry: { kind: string }) => entry.kind === "console-error",
+        ),
+      ).toBe(true);
+    });
   });
 
   describe("TimeoutError", () => {
