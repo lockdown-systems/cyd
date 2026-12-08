@@ -6,6 +6,7 @@ import {
   ArchiveInfo,
   BlueskyMigrationProfile,
   CredentialProtection,
+  CertDiagnostic,
   // X
   XJob,
   XProgress,
@@ -60,6 +61,11 @@ const electronAPI = {
   },
   getPlatform: (): Promise<string> => {
     return ipcRenderer.invoke("getPlatform");
+  },
+  // Recent certificate-verification diagnostics (TLS failure investigation).
+  // Contains host and certificate metadata only, never URLs or page content.
+  getRecentCertDiagnostics: (host?: string): Promise<CertDiagnostic[]> => {
+    return ipcRenderer.invoke("certDiagnostics:getRecent", host);
   },
   getAPIURL: (): Promise<string> => {
     return ipcRenderer.invoke("getAPIURL");

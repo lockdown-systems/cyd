@@ -226,6 +226,80 @@ describe("rate_limit.ts", () => {
       );
     });
 
+    it("attaches certificate diagnostics to x_loadURLError when available", async () => {
+      const certError = new Error(
+        "Error invoking remote method 'GUEST_VIEW_MANAGER_CALL': Error: ERR_CERT_AUTHORITY_INVALID (-202) loading 'https://x.com/test'",
+      );
+      vi.mocked(mockVM.loadURL!).mockRejectedValueOnce(certError);
+
+      const diagnostic = {
+        at: new Date().toISOString(),
+        host: "x.com",
+        verificationPath: "mitm-mismatch-chromium",
+        verificationResult: "CERT_AUTHORITY_INVALID",
+        errorCode: -202,
+        isIssuedByKnownRoot: false,
+        chain: "proxy-or-enterprise",
+        issuerName: "Corp Proxy CA",
+        subjectName: "x.com",
+        validFrom: "2024-01-01T00:00:00.000Z",
+        validTo: "2027-01-01T00:00:00.000Z",
+        proxyConfigured: true,
+      };
+      const getRecentCertDiagnostics = vi.fn().mockResolvedValue([diagnostic]);
+      (
+        global as unknown as {
+          window: { electron: Record<string, unknown> };
+        }
+      ).window.electron.getRecentCertDiagnostics = getRecentCertDiagnostics;
+
+      await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/test",
+      );
+
+      expect(getRecentCertDiagnostics).toHaveBeenCalledWith("x.com");
+      expect(mockVM.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_loadURLError,
+        expect.objectContaining({
+          url: "https://x.com/test",
+          netErrorCode: "ERR_CERT_AUTHORITY_INVALID",
+          netErrorNumber: -202,
+          certDiagnostics: diagnostic,
+        }),
+        expect.objectContaining({
+          currentURL: "https://x.com/home",
+        }),
+      );
+    });
+
+    it("still reports x_loadURLError when certificate diagnostics are unavailable", async () => {
+      const certError = new Error(
+        "Error invoking remote method 'GUEST_VIEW_MANAGER_CALL': Error: ERR_CERT_AUTHORITY_INVALID (-202) loading 'https://x.com/test'",
+      );
+      vi.mocked(mockVM.loadURL!).mockRejectedValueOnce(certError);
+      // The default test electron mock has no cert diagnostics bridge
+
+      await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/test",
+      );
+
+      expect(mockVM.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_loadURLError,
+        expect.objectContaining({
+          url: "https://x.com/test",
+          netErrorCode: "ERR_CERT_AUTHORITY_INVALID",
+          netErrorNumber: -202,
+        }),
+        expect.objectContaining({
+          currentURL: "https://x.com/home",
+        }),
+      );
+      const errorCall = vi.mocked(mockVM.error!).mock.calls[0];
+      expect(errorCall[1]).not.toHaveProperty("certDiagnostics");
+    });
+
     it("should allow URL changes that match expectedURLs (string)", async () => {
       vi.mocked(mockVM.webview!.getURL).mockReturnValue(
         "https://x.com/i/flow/login",

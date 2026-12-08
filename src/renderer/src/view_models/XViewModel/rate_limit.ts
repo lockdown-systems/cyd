@@ -2,6 +2,7 @@ import type { XViewModel } from "./view_model";
 import { InternetDownError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
 import { formatError } from "../../util";
+import { buildCertFailureFields } from "../../cert_diagnostics";
 import { emptyXRateLimitInfo } from "../../../../shared_types";
 
 export async function waitForRateLimit(vm: XViewModel): Promise<void> {
@@ -46,11 +47,13 @@ export async function loadURLWithRateLimit(
         vm.log("loadURLWithRateLimit", "internet is down");
         vm.emitter?.emit(`cancel-automation-${vm.account.id}`);
       } else {
+        const certFields = await buildCertFailureFields(e, url);
         await vm.error(
           AutomationErrorType.x_loadURLError,
           {
             url: url,
             error: formatError(e as Error),
+            ...certFields,
           },
           {
             currentURL: vm.webview?.getURL(),
