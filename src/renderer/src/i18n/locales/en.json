@@ -142,6 +142,7 @@
     "sendExtraDetails": "Send extra details.",
     "sendExtraDetailsDescription": "This includes your username, a screenshot of the embedded browser, and other data that could help debug this problem.",
     "moreInfoHelpful": "The more info you provide, the easier it will be for us to fix.",
+    "certGuidance": "This looks like a problem with the encrypted connection, not with X. If your antivirus, VPN, or workplace network inspects encrypted traffic, try pausing it or installing your organization's root certificate. Also make sure your computer's clock is set correctly.",
     "hideInformation": "Hide information included in report",
     "showInformation": "Show information included in report",
     "errorOf": "Error {current} of {total}",
