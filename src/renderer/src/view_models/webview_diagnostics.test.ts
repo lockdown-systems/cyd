@@ -1,55 +1,30 @@
-import { describe, it, expect, vi } from "vitest";
-import type { WebviewTag } from "electron";
-import { WebviewDiagnostics } from "./webview_diagnostics";
+import { describe, it, expect } from "vitest";
+import {
+  WebviewDiagnostics,
+  type WebviewDiagnosticsSnapshot,
+} from "./webview_diagnostics";
+import { createEmittableWebview } from "../test_util";
 
-/**
- * A webview tag stub that records the listeners attached to it, so tests can
- * emit webview events and observe what the diagnostics captured.
- */
-function createWebviewStub() {
-  const handlers = new Map<string, Array<(event: unknown) => void>>();
-
-  const webview = {
-    addEventListener: vi.fn((name: string, handler: (event: never) => void) => {
-      const list = handlers.get(name) ?? [];
-      list.push(handler as (event: unknown) => void);
-      handlers.set(name, list);
-    }),
-    removeEventListener: vi.fn(
-      (name: string, handler: (event: never) => void) => {
-        const list = handlers.get(name) ?? [];
-        handlers.set(
-          name,
-          list.filter((h) => h !== handler),
-        );
-      },
-    ),
-    emit(name: string, event: unknown) {
-      for (const handler of [...(handlers.get(name) ?? [])]) {
-        handler(event);
-      }
-    },
-  } as unknown as WebviewTag & {
-    emit(name: string, event: unknown): void;
-  };
-
-  return webview;
+function snapshotOf(
+  diagnostics: WebviewDiagnostics,
+): WebviewDiagnosticsSnapshot {
+  return diagnostics.snapshot();
 }
 
 describe("WebviewDiagnostics", () => {
   it("records a failed load with its error details", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("did-fail-load", {
+    emit("did-fail-load", {
       errorCode: -105,
       errorDescription: "ERR_NAME_NOT_RESOLVED",
       validatedURL: "https://x.com/",
       isMainFrame: true,
     });
 
-    const snapshot = diagnostics.snapshot();
+    const snapshot = snapshotOf(diagnostics);
     expect(snapshot.entries).toHaveLength(1);
     expect(snapshot.entries[0]).toMatchObject({
       kind: "load-failed",
@@ -60,40 +35,76 @@ describe("WebviewDiagnostics", () => {
     });
   });
 
-  it("records error-level console messages with parsed HTTP status", () => {
-    const webview = createWebviewStub();
+  it("records when the render process is gone", () => {
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("console-message", {
+    emit("render-process-gone", {
+      details: { reason: "crashed", exitCode: 133 },
+    });
+
+    expect(diagnostics.snapshot().entries[0]).toMatchObject({
+      kind: "render-process-gone",
+      reason: "crashed",
+      exitCode: 133,
+    });
+  });
+
+  it("records error-level console messages with parsed HTTP status, and no message text", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("console-message", {
       level: 3,
       message:
         "Failed to load resource: the server responded with a status of 404 ()",
       line: 0,
-      sourceId: "https://abs.twimg.com/vendor.abc123.js",
+      sourceId: "https://abs.twimg.com/vendor-3f2a9b.js",
     });
 
     const entries = diagnostics.snapshot().entries;
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       kind: "console-error",
-      sourceId: "https://abs.twimg.com/vendor.abc123.js",
+      sourceId: "https://abs.twimg.com/vendor-3f2a9b.js",
       httpStatus: 404,
+    });
+    // Console text is untrusted page content and is never stored.
+    expect(entries[0]).not.toHaveProperty("message");
+  });
+
+  it("parses net:: errors from console messages into netError", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("console-message", {
+      level: 3,
+      message: "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+      line: 0,
+      sourceId: "https://abs.twimg.com/vendor.js",
+    });
+
+    const entries = diagnostics.snapshot().entries;
+    expect(entries[0]).toMatchObject({
+      netError: "net::ERR_BLOCKED_BY_CLIENT",
     });
   });
 
   it("ignores console messages below error level", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("console-message", {
+    emit("console-message", {
       level: 2,
       message: "warning: something is deprecated",
       line: 12,
       sourceId: "https://x.com/app.js",
     });
-    webview.emit("console-message", {
+    emit("console-message", {
       level: 0,
       message: "verbose noise",
       line: 0,
@@ -103,33 +114,43 @@ describe("WebviewDiagnostics", () => {
     expect(diagnostics.snapshot().entries).toHaveLength(0);
   });
 
-  it("records a console error without an http status when none is present", () => {
-    const webview = createWebviewStub();
+  it("strips credentials, query strings and fragments from stored URLs", () => {
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("console-message", {
+    emit("console-message", {
       level: 3,
-      message: "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+      message: "Failed to load resource: net::ERR_CONNECTION_RESET",
       line: 0,
-      sourceId: "https://abs.twimg.com/vendor.abc123.js",
+      sourceId: "https://abs.twimg.com/vendor.js?token=secret123#fragment",
+    });
+    emit("did-fail-load", {
+      errorCode: -106,
+      errorDescription: "ERR_INTERNET_DISCONNECTED",
+      validatedURL: "https://x.com/login?secret=abc123&failedScript=vendor",
+      isMainFrame: true,
     });
 
     const entries = diagnostics.snapshot().entries;
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ kind: "console-error" });
-    expect(entries[0]).not.toHaveProperty("httpStatus");
+    expect(entries[0]).toMatchObject({
+      sourceId: "https://abs.twimg.com/vendor.js",
+    });
+    expect(entries[1]).toMatchObject({
+      url: "https://x.com/login",
+    });
+    expect(JSON.stringify(entries)).not.toContain("secret");
   });
 
   it("caps captured entries, keeping the newest", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
     for (let i = 0; i < 25; i++) {
-      webview.emit("console-message", {
+      emit("console-message", {
         level: 3,
-        message: `error number ${i}`,
+        message: `Failed to load resource: net::ERR_TEST_${i}`,
         line: 0,
         sourceId: "",
       });
@@ -137,23 +158,23 @@ describe("WebviewDiagnostics", () => {
 
     const entries = diagnostics.snapshot().entries;
     expect(entries).toHaveLength(20);
-    expect(entries[0]).toMatchObject({ message: "error number 5" });
-    expect(entries[19]).toMatchObject({ message: "error number 24" });
+    expect(entries[0]).toMatchObject({ netError: "net::ERR_TEST_5" });
+    expect(entries[19]).toMatchObject({ netError: "net::ERR_TEST_24" });
   });
 
   it("attributes the failing script named in X's error page URL to its console error", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("console-message", {
+    emit("console-message", {
       level: 3,
       message:
         "Failed to load resource: the server responded with a status of 404 ()",
       line: 0,
       sourceId: "https://abs.twimg.com/vendor-3f2a9b.js",
     });
-    webview.emit("did-navigate", {
+    emit("did-navigate", {
       url: "https://x.com/i/flow/login?failedScript=vendor",
     });
 
@@ -166,14 +187,14 @@ describe("WebviewDiagnostics", () => {
   });
 
   it("correlates a failedScript that appears before the console error", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("did-navigate", {
+    emit("did-navigate", {
       url: "https://x.com/i/flow/login?failedScript=vendor",
     });
-    webview.emit("console-message", {
+    emit("console-message", {
       level: 3,
       message:
         "Failed to load resource: the server responded with a status of 403 ()",
@@ -189,12 +210,74 @@ describe("WebviewDiagnostics", () => {
     });
   });
 
-  it("reports unknown origin when no console error matches the failing script", () => {
-    const webview = createWebviewStub();
+  it("prefers the most recent matching console error when correlating", () => {
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("did-navigate", {
+    emit("console-message", {
+      level: 3,
+      message: "Failed to load resource: net::ERR_OLD",
+      line: 0,
+      sourceId: "https://abs.twimg.com/vendor-old.js",
+    });
+    emit("console-message", {
+      level: 3,
+      message: "Failed to load resource: net::ERR_NEW",
+      line: 0,
+      sourceId: "https://abs.twimg.com/vendor-new.js",
+    });
+    emit("did-navigate", {
+      url: "https://x.com/i/flow/login?failedScript=vendor",
+    });
+
+    expect(diagnostics.snapshot().failedScript).toMatchObject({
+      scriptUrl: "https://abs.twimg.com/vendor-new.js",
+      netError: "net::ERR_NEW",
+    });
+  });
+
+  it("does not correlate a console error from a similarly named script", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("console-message", {
+      level: 3,
+      message: "Failed to load resource: net::ERR_X",
+      line: 0,
+      sourceId: "https://abs.twimg.com/notvendor.js",
+    });
+    emit("did-navigate", {
+      url: "https://x.com/i/flow/login?failedScript=vendor",
+    });
+
+    expect(diagnostics.snapshot().failedScript).toEqual({
+      name: "vendor",
+      origin: "unknown",
+    });
+  });
+
+  it("forgets the failing script once a navigation without one happens", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-navigate", {
+      url: "https://x.com/i/flow/login?failedScript=vendor",
+    });
+    expect(diagnostics.snapshot().failedScript?.name).toBe("vendor");
+
+    emit("did-navigate", { url: "https://x.com/home" });
+    expect(diagnostics.snapshot().failedScript).toBeNull();
+  });
+
+  it("reports unknown origin when no console error matches the failing script", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-navigate", {
       url: "https://x.com/?failedScript=vendor",
     });
 
@@ -204,55 +287,53 @@ describe("WebviewDiagnostics", () => {
     });
   });
 
-  it("reports the origin of a failedScript value that is a full URL", () => {
-    const webview = createWebviewStub();
+  it("reports the origin of a failedScript value that is a full URL, without credentials", () => {
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("did-navigate", {
-      url: `https://x.com/?failedScript=${encodeURIComponent("https://abs.twimg.com/vendor.js")}`,
+    emit("did-navigate", {
+      url: `https://x.com/?failedScript=${encodeURIComponent(
+        "https://user:pass@abs.twimg.com/vendor.js?token=abc",
+      )}`,
     });
 
-    expect(diagnostics.snapshot().failedScript).toEqual({
-      name: "https://abs.twimg.com/vendor.js",
-      origin: "cdn",
-      scriptUrl: "https://abs.twimg.com/vendor.js",
-    });
+    const failedScript = diagnostics.snapshot().failedScript;
+    expect(failedScript?.origin).toBe("cdn");
+    expect(failedScript?.scriptUrl).toBe("https://abs.twimg.com/vendor.js");
+    expect(JSON.stringify(failedScript)).not.toContain("token");
+    expect(JSON.stringify(failedScript)).not.toContain("pass");
   });
 
   it("detects failedScript on in-page navigation and on failed loads", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("did-navigate-in-page", {
+    emit("did-navigate-in-page", {
       url: "https://x.com/likes?failedScript=likes",
       isMainFrame: true,
     });
     expect(diagnostics.snapshot().failedScript?.name).toBe("likes");
 
-    diagnostics.clear();
-    webview.emit("did-fail-load", {
+    const fresh = new WebviewDiagnostics();
+    const second = createEmittableWebview();
+    fresh.attach(second.webview);
+    second.emit("did-fail-load", {
       errorCode: -3,
       errorDescription: "ERR_ABORTED",
       validatedURL: "https://x.com/?failedScript=bookmarks",
       isMainFrame: true,
     });
-    expect(diagnostics.snapshot().failedScript?.name).toBe("bookmarks");
+    expect(fresh.snapshot().failedScript?.name).toBe("bookmarks");
   });
 
   it("classifies an app-internal script as app origin", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
-    webview.emit("console-message", {
-      level: 3,
-      message: "Failed to load resource: file://net::ERR_FILE_NOT_FOUND",
-      line: 0,
-      sourceId: "file:///home/user/cyd/index.html",
-    });
-    webview.emit("did-navigate", {
+    emit("did-navigate", {
       url: "https://x.com/?failedScript=file:///home/user/cyd/index.html",
     });
 
@@ -260,25 +341,25 @@ describe("WebviewDiagnostics", () => {
   });
 
   it("survives malformed event payloads without throwing", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
 
     expect(() => {
-      webview.emit("console-message", { level: 3 });
-      webview.emit("did-fail-load", {});
-      webview.emit("render-process-gone", { details: null });
-      webview.emit("did-navigate", { url: 42 });
+      emit("console-message", { level: 3 });
+      emit("did-fail-load", {});
+      emit("render-process-gone", { details: null });
+      emit("did-navigate", { url: 42 });
     }).not.toThrow();
   });
 
   it("stops recording after detach", () => {
-    const webview = createWebviewStub();
+    const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();
     diagnostics.attach(webview);
     diagnostics.detach();
 
-    webview.emit("did-fail-load", {
+    emit("did-fail-load", {
       errorCode: -105,
       errorDescription: "ERR_NAME_NOT_RESOLVED",
       validatedURL: "https://x.com/",
@@ -286,21 +367,5 @@ describe("WebviewDiagnostics", () => {
     });
 
     expect(diagnostics.snapshot().entries).toHaveLength(0);
-  });
-
-  it("records when the render process is gone", () => {
-    const webview = createWebviewStub();
-    const diagnostics = new WebviewDiagnostics();
-    diagnostics.attach(webview);
-
-    webview.emit("render-process-gone", {
-      details: { reason: "crashed", exitCode: 133 },
-    });
-
-    expect(diagnostics.snapshot().entries[0]).toMatchObject({
-      kind: "render-process-gone",
-      reason: "crashed",
-      exitCode: 133,
-    });
   });
 });

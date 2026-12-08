@@ -6,6 +6,7 @@ import {
   createMockAccount,
   createMockWebview,
   createMockEmitter,
+  createEmittableWebview,
   mockElectronAPI,
 } from "../test_util";
 
@@ -367,29 +368,7 @@ describe("BrowserViewModel", () => {
     });
 
     it("attaches webview diagnostics captured before the failure", async () => {
-      const handlers = new Map<string, Array<(event: unknown) => void>>();
-      const webview = createMockWebview();
-      webview.addEventListener = vi.fn(
-        (name: string, handler: (event: unknown) => void) => {
-          const list = handlers.get(name) ?? [];
-          list.push(handler);
-          handlers.set(name, list);
-        },
-      ) as never;
-      webview.removeEventListener = vi.fn(
-        (name: string, handler: (event: unknown) => void) => {
-          const list = handlers.get(name) ?? [];
-          handlers.set(
-            name,
-            list.filter((h) => h !== handler),
-          );
-        },
-      ) as never;
-      const emit = (name: string, event: unknown) => {
-        for (const handler of [...(handlers.get(name) ?? [])]) {
-          handler(event);
-        }
-      };
+      const { webview, emit } = createEmittableWebview();
 
       const vm = new BrowserViewModel(
         createMockAccount({ type: "X" }),
