@@ -229,7 +229,6 @@ export function indexParseTweetsResponseData(
     throw new DiagnosticError(
       `Timeline response was not valid JSON: ${sanitizeDiagnosticString(
         message,
-        200,
       )}`,
       {
         ...shapeDiagnostics(null, null),

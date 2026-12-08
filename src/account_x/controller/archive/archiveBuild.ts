@@ -30,9 +30,10 @@ export async function archiveBuild(
   log.info("XAccountController.archiveBuild: building archive");
 
   let stage = "prepare";
-  const targetDir = getAccountDataPath("X", controller.account.username);
+  let targetDir = "";
   try {
     // Build the archive
+    targetDir = getAccountDataPath("X", controller.account.username);
     const assetsPath = path.join(targetDir, "assets");
     if (!fs.existsSync(assetsPath)) {
       fs.mkdirSync(assetsPath);
@@ -57,13 +58,14 @@ export async function archiveBuild(
     // Blow it up with full diagnostics attached: stage, file handle counts,
     // target filesystem, and the database's last integrity_check result.
     if (error instanceof DiagnosticError) {
-      if (controller.dbIntegrity && !error.diagnostics.integrity) {
-        error.diagnostics.integrity = controller.dbIntegrity;
+      const integrity = controller.getDbIntegrity();
+      if (integrity && !error.diagnostics.integrity) {
+        error.diagnostics.integrity = integrity;
       }
       throw error;
     }
     throw withArchiveDiagnostics(error, stage, targetDir, {
-      integrity: controller.dbIntegrity ?? "not-run",
+      integrity: controller.getDbIntegrity() ?? "not-run",
     });
   }
 }

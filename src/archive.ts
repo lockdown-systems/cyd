@@ -40,7 +40,7 @@ export const defineIPCArchive = () => {
       basename: string,
     ): Promise<boolean> => {
       let stage = "resolve-webcontents";
-      const wc = webContents.fromId(webContentsID);
+      let wc: ReturnType<typeof webContents.fromId> | undefined;
       const safe = <T>(fn: () => T): T | null => {
         try {
           return fn();
@@ -91,6 +91,11 @@ export const defineIPCArchive = () => {
       };
 
       try {
+        try {
+          wc = webContents.fromId(webContentsID);
+        } catch {
+          wc = undefined;
+        }
         if (!wc) {
           throw new Error(
             `archive:savePage: no webContents with id ${webContentsID}`,

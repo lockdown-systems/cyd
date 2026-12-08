@@ -63,16 +63,26 @@ export function safeKeys(value: unknown, maxKeys: number = MAX_KEYS): string[] {
 
 /**
  * A URL fit for a report. Credentials in the userinfo segment are dropped,
- * query values and the fragment are redacted, and the result is capped.
- * Works on unparseable input too, so callers can use it for the exact
- * string that failed to parse.
+ * the fragment is redacted, and query values are redacted — or the whole
+ * query is dropped when `dropQuery` is set. Works on unparseable input too,
+ * so callers can use it for the exact string that failed to parse.
  */
-export function scrubUrlForReport(raw: string): string {
+export function scrubUrlForReport(
+  raw: string,
+  options: { dropQuery?: boolean } = {},
+): string {
   const input = String(raw ?? "");
   // Strip userinfo (scheme://user:pass@host) before anything else.
   let scrubbed = input.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
-  // Redact query values: keep the parameter names, drop the values.
-  scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#\s]*/g, "$1=<redacted>");
+  if (options.dropQuery) {
+    const q = scrubbed.indexOf("?");
+    if (q !== -1) {
+      scrubbed = scrubbed.slice(0, q);
+    }
+  } else {
+    // Redact query values: keep the parameter names, drop the values.
+    scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#\s]*/g, "$1=<redacted>");
+  }
   // Drop the fragment entirely; it routinely carries tokens.
   const hashIndex = scrubbed.indexOf("#");
   if (hashIndex !== -1) {
@@ -130,14 +140,37 @@ export function serializeDiagnosticError(
  * Returns null when the message is not a packaged exception (e.g. a plain
  * Error from elsewhere), so callers can fall back to the raw message.
  */
+// Electron delivers handler rejections to the renderer as
+// `Error invoking remote method '<channel>': <original message>`. Strip
+// that wrapper (and a redundant `Error: ` prefix some channels add) so the
+// packaged payload underneath becomes parseable.
+const stripIpcWrapper = (message: string): string => {
+  let s = message.trim();
+  const ipc = /^Error invoking remote method '[^']*':\s*/.exec(s);
+  if (ipc) {
+    s = s.slice(ipc[0].length);
+  }
+  if (s.startsWith("Error: ")) {
+    s = s.slice("Error: ".length);
+  }
+  return s;
+};
+
 export function parsePackagedException(
   message: string,
 ): PackagedException | null {
-  if (typeof message !== "string" || !message.startsWith("{")) {
+  if (typeof message !== "string") {
+    return null;
+  }
+  const candidate = stripIpcWrapper(message);
+  // The packaged payload starts at the first '{'; anything before it is
+  // transport noise.
+  const start = candidate.indexOf("{");
+  if (start === -1) {
     return null;
   }
   try {
-    const parsed = JSON.parse(message) as unknown;
+    const parsed = JSON.parse(candidate.slice(start)) as unknown;
     if (
       parsed === null ||
       typeof parsed !== "object" ||
@@ -145,20 +178,20 @@ export function parsePackagedException(
     ) {
       return null;
     }
-    const candidate = parsed as PackagedException;
-    const result: PackagedException = { message: candidate.message };
-    if (typeof candidate.name === "string") {
-      result.name = candidate.name;
+    const parsedObj = parsed as PackagedException;
+    const result: PackagedException = { message: parsedObj.message };
+    if (typeof parsedObj.name === "string") {
+      result.name = parsedObj.name;
     }
-    if (typeof candidate.stack === "string") {
-      result.stack = candidate.stack;
+    if (typeof parsedObj.stack === "string") {
+      result.stack = parsedObj.stack;
     }
     if (
-      candidate.diagnostics !== null &&
-      typeof candidate.diagnostics === "object" &&
-      !Array.isArray(candidate.diagnostics)
+      parsedObj.diagnostics !== null &&
+      typeof parsedObj.diagnostics === "object" &&
+      !Array.isArray(parsedObj.diagnostics)
     ) {
-      result.diagnostics = candidate.diagnostics as Record<string, unknown>;
+      result.diagnostics = parsedObj.diagnostics as Record<string, unknown>;
     }
     return result;
   } catch {

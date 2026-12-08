@@ -14,10 +14,10 @@ export function checkIntegrity(db: Database.Database): string {
     const rows = db.pragma("integrity_check") as Array<Record<string, string>>;
     const first = rows?.[0];
     const value = first ? Object.values(first)[0] : "unknown";
-    return sanitizeDiagnosticString(String(value ?? "unknown"), 200);
+    return sanitizeDiagnosticString(String(value ?? "unknown"));
   } catch (error) {
     const message =
       error instanceof Error ? error.message : String(error ?? "unknown");
-    return `check failed: ${sanitizeDiagnosticString(message, 200)}`;
+    return `check failed: ${sanitizeDiagnosticString(message)}`;
   }
 }

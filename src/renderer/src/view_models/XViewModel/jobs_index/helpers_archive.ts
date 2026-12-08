@@ -67,10 +67,13 @@ export async function archiveSaveTweet(
       // The IPC handler attaches which stage failed (capture, convert,
       // write...) plus the OS error and the surface's visibility state.
       const details = formatErrorDetails(e);
+      const errorText =
+        [details.message, details.stack].filter(Boolean).join("\n\n") ||
+        formatError(e as Error);
       await vm.error(
         AutomationErrorType.x_runJob_archiveTweets_FailedToArchive,
         {
-          error: formatError(e as Error),
+          error: errorText,
           ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
         },
         {

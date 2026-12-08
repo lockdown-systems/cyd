@@ -84,7 +84,12 @@ export class XAccountController extends BaseAccountController<XProgress> {
   // opened ("ok", or SQLite's complaint). Attached to archive-build failure
   // reports so "database disk image is malformed" reports arrive with the
   // check's own verdict attached.
-  public dbIntegrity: string | null = null;
+  private dbIntegrity: string | null = null;
+
+  /** The last integrity_check result, or null if the database was never opened. */
+  getDbIntegrity(): string | null {
+    return this.dbIntegrity;
+  }
 
   private blueskyService: BlueskyService | null = null;
 
@@ -241,7 +246,9 @@ export class XAccountController extends BaseAccountController<XProgress> {
 
     // Surface a corrupt database at open time instead of at the first query
     // that trips over it. The result rides along on archive-build failure
-    // reports; it never blocks opening the database.
+    // reports; it never blocks opening the database. This scans the file, so
+    // it costs real time on large archives — it runs once per database open,
+    // not per query.
     this.dbIntegrity = checkIntegrity(this.db);
     if (this.dbIntegrity !== "ok") {
       log.error(

@@ -1,3 +1,4 @@
+import { scrubUrlForReport } from "../../../shared/diagnostics";
 import type { WebviewTag } from "electron";
 
 /**
@@ -70,24 +71,10 @@ const MAX_FIELD_LENGTH = 300;
 /**
  * Strip credentials, query strings and fragments from a URL. Diagnostics must
  * never carry user-specific data; an origin and path are enough to identify a
- * failing script.
+ * failing script. Shared implementation; drops the query entirely.
  */
-function scrubUrl(url: string): string {
-  let scrubbed: string;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "file:") {
-      scrubbed = `file://${parsed.pathname}`;
-    } else if (parsed.origin !== "null") {
-      scrubbed = `${parsed.origin}${parsed.pathname}`;
-    } else {
-      scrubbed = parsed.protocol;
-    }
-  } catch {
-    scrubbed = url;
-  }
-  return scrubbed.slice(0, MAX_FIELD_LENGTH);
-}
+const scrubUrl = (url: string): string =>
+  scrubUrlForReport(url, { dropQuery: true });
 
 /** Keep an untrusted string short and free of control characters. */
 function sanitizeField(value: string): string {

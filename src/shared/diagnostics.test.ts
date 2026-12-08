@@ -55,6 +55,24 @@ describe("serializeDiagnosticError / parsePackagedException", () => {
     ).toBe("nope");
   });
 
+  it("parses the IPC-wrapped form Electron actually delivers to the renderer", () => {
+    const inner = serializeDiagnosticError(
+      new DiagnosticError("boom", { stage: "capture" }),
+    );
+    const wrapped = `Error invoking remote method 'archive:savePage': ${inner}`;
+    const parsed = parsePackagedException(wrapped);
+    expect(parsed?.message).toBe("boom");
+    expect(parsed?.diagnostics).toEqual({ stage: "capture" });
+  });
+
+  it("strips a redundant Error: prefix inside the IPC wrapper", () => {
+    const inner = serializeDiagnosticError(new Error("plain failure"));
+    const parsed = parsePackagedException(
+      `Error invoking remote method 'X:archiveBuild': Error: ${inner}`,
+    );
+    expect(parsed?.message).toBe("plain failure");
+  });
+
   it("returns null for messages that are not packaged exceptions", () => {
     expect(parsePackagedException("plain failure")).toBeNull();
     expect(parsePackagedException("{not json")).toBeNull();

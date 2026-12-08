@@ -345,16 +345,20 @@ describe("helpers.ts", () => {
     });
 
     it("passes IPC diagnostics from a failed archive build into the report", async () => {
-      const packaged = JSON.stringify({
-        message: "database disk image is malformed",
-        name: "SqliteError",
-        stack: "SqliteError: database disk image is malformed\n    at ...",
-        diagnostics: {
-          stage: "build",
-          integrity: "database disk image is malformed",
-          code: "SQLITE_CORRUPT",
+      // What the renderer actually sees: Electron wraps handler rejections in
+      // `Error invoking remote method '<channel>': <original message>`
+      const packaged = `Error invoking remote method 'X:archiveBuild': ${JSON.stringify(
+        {
+          message: "database disk image is malformed",
+          name: "SqliteError",
+          stack: "SqliteError: database disk image is malformed\n    at ...",
+          diagnostics: {
+            stage: "build",
+            integrity: "database disk image is malformed",
+            code: "SQLITE_CORRUPT",
+          },
         },
-      });
+      )}`;
       mockElectronX.archiveBuild.mockRejectedValueOnce(new Error(packaged));
 
       const result = await Helpers.runJobArchiveBuild(mockVM as XViewModel, 0);

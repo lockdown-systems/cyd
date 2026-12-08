@@ -61,6 +61,8 @@ export function unfollowErrorTypeForStep(
       return AutomationErrorType.x_runJob_unfollowEveryone_WaitForConfirmButtonFailed;
     case "click-confirm":
       return AutomationErrorType.x_runJob_unfollowEveryone_ClickConfirmFailed;
+    default:
+      return AutomationErrorType.x_runJob_unfollowEveryone_OtherError;
   }
 }
 

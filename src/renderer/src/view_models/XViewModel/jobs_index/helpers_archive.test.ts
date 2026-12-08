@@ -130,23 +130,25 @@ describe("helpers_archive.ts", () => {
 
     it("reports stage diagnostics when savePage rejects", async () => {
       mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
-      // What the main process throws across the IPC boundary: a packaged
-      // exception with diagnostics attached
-      const packaged = JSON.stringify({
-        message: "Current display surface not available for capture",
-        name: "Error",
-        stack: "Error: display surface\n    at savePage",
-        diagnostics: {
-          stage: "capture",
-          code: null,
-          errno: null,
-          syscall: null,
-          basename: "tweet_123",
-          webContentsFound: true,
-          windowVisible: false,
-          windowFocused: false,
+      // What the renderer actually sees: Electron wraps handler rejections in
+      // `Error invoking remote method '<channel>': <original message>`
+      const packaged = `Error invoking remote method 'archive:savePage': ${JSON.stringify(
+        {
+          message: "Current display surface not available for capture",
+          name: "Error",
+          stack: "Error: display surface\n    at savePage",
+          diagnostics: {
+            stage: "capture",
+            code: null,
+            errno: null,
+            syscall: null,
+            basename: "tweet_123",
+            webContentsFound: true,
+            windowVisible: false,
+            windowFocused: false,
+          },
         },
-      });
+      )}`;
       mockElectron.archive.savePage.mockRejectedValueOnce(new Error(packaged));
 
       const result = await IndexHelpers.archiveSaveTweet(

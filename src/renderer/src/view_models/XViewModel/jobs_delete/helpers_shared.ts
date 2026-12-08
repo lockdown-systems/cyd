@@ -158,16 +158,7 @@ export async function deleteContentHandleFailure(
 ): Promise<void> {
   await vm.error(
     errorType,
-    {
-      statusCode: diagnostics.statusCode,
-      retryCount: diagnostics.retryCount,
-      rateLimitRemaining: diagnostics.rateLimitRemaining,
-      rateLimitReset: diagnostics.rateLimitReset,
-      retryAfter: diagnostics.retryAfter,
-      bodyKeys: diagnostics.bodyKeys,
-      errorCodes: diagnostics.errorCodes,
-      networkError: diagnostics.networkError,
-    },
+    { ...diagnostics },
     {
       item: itemData,
       index: index,

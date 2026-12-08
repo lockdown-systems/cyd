@@ -45,11 +45,13 @@ export interface TargetFileSystem {
 
 export function targetFileSystem(targetPath: string): TargetFileSystem | null {
   try {
-    const dir = fs.existsSync(targetPath)
-      ? fs.statSync(targetPath).isDirectory()
-        ? targetPath
-        : path.dirname(targetPath)
-      : path.dirname(targetPath);
+    let targetIsDirectory = false;
+    try {
+      targetIsDirectory = fs.statSync(targetPath).isDirectory();
+    } catch {
+      targetIsDirectory = false;
+    }
+    const dir = targetIsDirectory ? targetPath : path.dirname(targetPath);
     const out: TargetFileSystem = {};
     try {
       out.dev = fs.statSync(dir).dev;
@@ -94,6 +96,7 @@ export function withArchiveDiagnostics(
   const openFiles = countOpenFileResources();
   const diagnostics: Record<string, unknown> = {
     stage,
+    errorName: err.name,
     code: errnoError.code ?? null,
     errno: typeof errnoError.errno === "number" ? errnoError.errno : null,
     syscall: typeof errnoError.syscall === "string" ? errnoError.syscall : null,
@@ -102,8 +105,5 @@ export function withArchiveDiagnostics(
     ...(targetFileSystem(targetPath) ?? {}),
     ...(extra ?? {}),
   };
-  const wrapped = new DiagnosticError(err.message, diagnostics);
-  wrapped.name = err.name;
-  wrapped.stack = err.stack;
-  return wrapped;
+  return new DiagnosticError(err.message, diagnostics);
 }
