@@ -530,6 +530,29 @@ export function resetElectronAPIMocks() {
 }
 
 /**
+ * Read the error report captured by a `createErrorReport` mock: its error
+ * type, screenshot and parsed sensitive-context payload. Keeps tests
+ * independent of the IPC argument order.
+ */
+export function lastErrorReport(report: { mock: { calls: unknown[][] } }): {
+  errorType: string;
+  screenshot: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  sensitiveContext: any;
+} {
+  const calls = report.mock.calls;
+  const last = calls[calls.length - 1];
+  if (!last) {
+    throw new Error("createErrorReport was not called");
+  }
+  return {
+    errorType: last[2] as string,
+    screenshot: last[5] as string,
+    sensitiveContext: JSON.parse(last[6] as string),
+  };
+}
+
+/**
  * Helper to wait for async operations in tests
  * Useful for testing async state changes
  *

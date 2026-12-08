@@ -7,6 +7,7 @@ import {
   createMockWebview,
   createMockEmitter,
   createEmittableWebview,
+  lastErrorReport,
   mockElectronAPI,
 } from "../test_util";
 
@@ -324,13 +325,11 @@ describe("BrowserViewModel", () => {
 
       await vm.error(AutomationErrorType.x_unknownError, null, null, true);
 
-      const [, , , , , screenshot, sensitiveContext] = vi.mocked(
-        window.electron.database.createErrorReport,
-      ).mock.calls[0];
-      expect(screenshot).toBe("data:image/png;base64,test");
-      expect(JSON.parse(sensitiveContext as string).currentURL).toBe(
-        "https://x.com/settings",
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
       );
+      expect(report.screenshot).toBe("data:image/png;base64,test");
+      expect(report.sensitiveContext.currentURL).toBe("https://x.com/settings");
     });
 
     it("attaches the page URL but no screenshot while the browser is hidden", async () => {
@@ -342,13 +341,114 @@ describe("BrowserViewModel", () => {
 
       await vm.error(AutomationErrorType.x_unknownError, null, null, true);
 
-      const [, , , , , screenshot, sensitiveContext] = vi.mocked(
-        window.electron.database.createErrorReport,
-      ).mock.calls[0];
-      expect(screenshot).toBe("");
-      expect(JSON.parse(sensitiveContext as string).currentURL).toBe(
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.screenshot).toBe("");
+      expect(report.sensitiveContext.currentURL).toBe("https://x.com/settings");
+    });
+
+    it("attaches the webContentsId and load phase to the error report", async () => {
+      const { webview, emit } = createEmittableWebview();
+
+      const vm = new BrowserViewModel(
+        createMockAccount({ type: "X" }),
+        createMockEmitter(),
+      );
+      const initPromise = vm.init(webview);
+      await vi.waitFor(() => {
+        expect(webview.addEventListener).toHaveBeenCalledWith(
+          "dom-ready",
+          expect.any(Function),
+        );
+      });
+      emit("dom-ready", {});
+      await initPromise;
+
+      emit("did-start-loading", {});
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.sensitiveContext.webContentsId).toBe(1);
+      expect(report.sensitiveContext.webviewDiagnostics.loadPhase).toBe(
+        "loading",
+      );
+    });
+
+    it("omits the webContentsId once the webview is gone, but still reports", async () => {
+      const vm = createMockBrowserViewModel();
+      vm.destroy();
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.sensitiveContext).not.toHaveProperty("webContentsId");
+      expect(report.sensitiveContext).not.toHaveProperty("currentURL");
+    });
+
+    it("still produces a report when the webview throws while being inspected", async () => {
+      const vm = createMockBrowserViewModel();
+      const webview = vm.getWebview()!;
+      vi.mocked(webview.getWebContentsId).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+      vi.mocked(webview.getURL).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      expect(window.electron.database.createErrorReport).toHaveBeenCalledTimes(
+        1,
+      );
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      // The id cached at dom-ready is all a dying webview can still offer.
+      expect(report.sensitiveContext.webContentsId).toBe(1);
+      expect(report.sensitiveContext).not.toHaveProperty("currentURL");
+      expect(report.sensitiveContext).toHaveProperty("webviewDiagnostics");
+    });
+
+    it("keeps the URL and drops only the screenshot when capturePage throws", async () => {
+      const vm = createMockBrowserViewModel();
+      vm.showBrowser = true;
+      vi.mocked(vm.getWebview()!.getURL).mockReturnValue(
         "https://x.com/settings",
       );
+      vi.mocked(vm.getWebview()!.capturePage).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.screenshot).toBe("");
+      expect(report.sensitiveContext.currentURL).toBe("https://x.com/settings");
+    });
+
+    it("omits the webContentsId when the webview is gone and none was cached", async () => {
+      const vm = createMockBrowserViewModel();
+      vm.webContentsID = null;
+      const webview = vm.getWebview()!;
+      vi.mocked(webview.getWebContentsId).mockImplementation(() => {
+        throw new Error("Render frame was disposed");
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.sensitiveContext).not.toHaveProperty("webContentsId");
+      expect(report.sensitiveContext).toHaveProperty("webviewDiagnostics");
     });
 
     it("attaches no page once the webview is gone", async () => {
@@ -358,13 +458,11 @@ describe("BrowserViewModel", () => {
 
       await vm.error(AutomationErrorType.x_unknownError, null, null, true);
 
-      const [, , , , , screenshot, sensitiveContext] = vi.mocked(
-        window.electron.database.createErrorReport,
-      ).mock.calls[0];
-      expect(screenshot).toBe("");
-      expect(JSON.parse(sensitiveContext as string)).not.toHaveProperty(
-        "currentURL",
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
       );
+      expect(report.screenshot).toBe("");
+      expect(report.sensitiveContext).not.toHaveProperty("currentURL");
     });
 
     it("attaches webview diagnostics captured before the failure", async () => {
@@ -397,18 +495,17 @@ describe("BrowserViewModel", () => {
 
       await vm.error(AutomationErrorType.x_unknownError, null, null, true);
 
-      const [, , , , , , sensitiveContext] = vi.mocked(
-        window.electron.database.createErrorReport,
-      ).mock.calls[0];
-      const parsed = JSON.parse(sensitiveContext as string);
-      expect(parsed.webviewDiagnostics.failedScript).toEqual({
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.sensitiveContext.webviewDiagnostics.failedScript).toEqual({
         name: "vendor",
         origin: "cdn",
         scriptUrl: "https://abs.twimg.com/vendor-9f31.js",
         httpStatus: 404,
       });
       expect(
-        parsed.webviewDiagnostics.entries.some(
+        report.sensitiveContext.webviewDiagnostics.entries.some(
           (entry: { kind: string }) => entry.kind === "console-error",
         ),
       ).toBe(true);

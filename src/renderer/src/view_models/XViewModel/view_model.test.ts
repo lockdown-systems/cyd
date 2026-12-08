@@ -12,7 +12,11 @@ import * as MigrateJobs from "./jobs_migrate_to_bluesky";
 import { xHasSomeData } from "../../util_x";
 import { getJobsType } from "../../util";
 import type { Account, XJob } from "../../../../shared_types";
-import { createTestTranslator } from "../../test_util";
+import {
+  createEmittableWebview,
+  createTestTranslator,
+  lastErrorReport,
+} from "../../test_util";
 import { AutomationErrorType } from "../../automation_errors";
 import { URLChangedError } from "../BaseViewModel";
 
@@ -942,6 +946,47 @@ describe("XViewModel", () => {
 
       const [, , , , username] = createErrorReport.mock.calls[0];
       expect(username).toBe("testuser");
+    });
+
+    it("reports the webview context when a job fails", async () => {
+      const createErrorReport = vi.fn().mockResolvedValue(undefined);
+      (
+        window.electron.database as unknown as {
+          createErrorReport: typeof createErrorReport;
+        }
+      ).createErrorReport = createErrorReport;
+
+      // Use the real error() so the report path runs end to end; the beforeEach
+      // mock is an own-property, so deleting it restores the prototype method.
+      delete (vm as unknown as { error?: unknown }).error;
+
+      const { webview, emit } = createEmittableWebview();
+      const initPromise = vm.init(webview);
+      await vi.waitFor(() => {
+        expect(webview.addEventListener).toHaveBeenCalledWith(
+          "dom-ready",
+          expect.any(Function),
+        );
+      });
+      emit("dom-ready", {});
+      await initPromise;
+      emit("did-start-loading", {});
+
+      vm.jobs = [{ jobType: "login", status: "pending" } as XJob];
+      vm.state = State.RunJobs;
+      vi.mocked(Helpers.runJobLogin).mockRejectedValue(
+        new Error("Job execution failed"),
+      );
+
+      await vm.run();
+
+      expect(createErrorReport).toHaveBeenCalledTimes(1);
+      const report = lastErrorReport(createErrorReport);
+      expect(report.errorType).toBe(AutomationErrorType.x_runJob_UnknownError);
+      expect(report.sensitiveContext.webContentsId).toBe(1);
+      expect(report.sensitiveContext.webviewDiagnostics.loadPhase).toBe(
+        "loading",
+      );
     });
   });
 });

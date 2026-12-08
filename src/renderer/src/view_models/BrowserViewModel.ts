@@ -52,6 +52,9 @@ export class BrowserViewModel extends BaseViewModel {
   /**
    * The page the failure happened on: its URL, plus a screenshot when the
    * person could see the browser at the time.
+   *
+   * A webview whose render process just died can throw when poked, so every
+   * field here is best-effort: the report goes out with whatever survived.
    */
   protected async errorReportPageContext(): Promise<ErrorReportPageContext> {
     const diagnostics = this.diagnostics.snapshot();
@@ -60,12 +63,36 @@ export class BrowserViewModel extends BaseViewModel {
       return { webviewDiagnostics: diagnostics };
     }
 
+    let currentURL: string | undefined;
+    let screenshotDataURL: string | undefined;
+    try {
+      currentURL = webview.getURL();
+      try {
+        screenshotDataURL = this.showBrowser
+          ? (await webview.capturePage()).toDataURL()
+          : undefined;
+      } catch {
+        // Screenshot is best-effort; keep the URL we already got.
+        screenshotDataURL = undefined;
+      }
+    } catch {
+      // The webview is in no state to be inspected at all.
+    }
+
+    let webContentsId: number | undefined;
+    try {
+      webContentsId = webview.getWebContentsId();
+    } catch {
+      // The render process may be gone by now; fall back to the id cached at
+      // dom-ready, which is all a crashed webview can still tell us.
+      webContentsId = this.webContentsID ?? undefined;
+    }
+
     return {
-      currentURL: webview.getURL(),
-      screenshotDataURL: this.showBrowser
-        ? (await webview.capturePage()).toDataURL()
-        : "",
+      currentURL,
+      screenshotDataURL,
       webviewDiagnostics: diagnostics,
+      webContentsId,
     };
   }
 
