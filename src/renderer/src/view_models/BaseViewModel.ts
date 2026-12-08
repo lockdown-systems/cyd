@@ -3,6 +3,7 @@ import type { Account } from "../../../shared_types";
 import { AutomationErrorType } from "../automation_errors";
 import { logObj } from "../util";
 import { TranslatorFn, TranslatorParams, translate } from "../i18n/translator";
+import type { WebviewDiagnosticsSnapshot } from "./webview_diagnostics";
 
 // The browser-automation layer raises these while driving a page, and the
 // platforms it drives already import them from here.
@@ -28,6 +29,11 @@ export type ErrorReportPageContext = {
   currentURL?: string;
   /** A screenshot of that page, as a data URL. */
   screenshotDataURL?: string;
+  /**
+   * What the embedded browser saw before the failure, when there is one.
+   * Attached by the browser-automation layer; the core just passes it along.
+   */
+  webviewDiagnostics?: WebviewDiagnosticsSnapshot;
 };
 
 /**
@@ -208,6 +214,11 @@ export class BaseViewModel {
     // Add current URL to sensitive context data
     if (pageContext.currentURL !== undefined) {
       sensitiveContextData.currentURL = pageContext.currentURL;
+    }
+
+    // Add webview diagnostics to sensitive context data
+    if (pageContext.webviewDiagnostics !== undefined) {
+      sensitiveContextData.webviewDiagnostics = pageContext.webviewDiagnostics;
     }
 
     // Create the error

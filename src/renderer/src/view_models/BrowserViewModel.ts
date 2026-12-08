@@ -1,5 +1,6 @@
 import { WebviewTag } from "electron";
 import { BaseViewModel, type ErrorReportPageContext } from "./BaseViewModel";
+import { WebviewDiagnostics } from "./webview_diagnostics";
 import {
   InternetDownError,
   TimeoutError,
@@ -23,6 +24,8 @@ export class BrowserViewModel extends BaseViewModel {
   public isWebviewDestroyed: boolean = false;
   public domReady: boolean = false;
 
+  private diagnostics = new WebviewDiagnostics();
+
   public cancelWaitForURL: boolean = false;
 
   public domReadyHandler: () => void = async () => {};
@@ -31,6 +34,7 @@ export class BrowserViewModel extends BaseViewModel {
   cleanup() {
     // Remove the event listener
     this.getWebview()?.removeEventListener("dom-ready", this.domReadyHandler);
+    this.diagnostics.detach();
   }
 
   /**
@@ -50,9 +54,10 @@ export class BrowserViewModel extends BaseViewModel {
    * person could see the browser at the time.
    */
   protected async errorReportPageContext(): Promise<ErrorReportPageContext> {
+    const diagnostics = this.diagnostics.snapshot();
     const webview = this.getWebview();
     if (!webview) {
-      return {};
+      return { webviewDiagnostics: diagnostics };
     }
 
     return {
@@ -60,11 +65,13 @@ export class BrowserViewModel extends BaseViewModel {
       screenshotDataURL: this.showBrowser
         ? (await webview.capturePage()).toDataURL()
         : "",
+      webviewDiagnostics: diagnostics,
     };
   }
 
   async init(webview: WebviewTag) {
     this.webview = webview;
+    this.diagnostics.attach(webview);
 
     this.domReadyHandler = async () => {
       this.log("domReadyHandler", "dom-ready");
@@ -99,6 +106,8 @@ export class BrowserViewModel extends BaseViewModel {
 
   destroy() {
     this.isWebviewDestroyed = true;
+    // Keep the captured entries so the next error report can still use them.
+    this.diagnostics.detach();
   }
 
   getWebview(): WebviewTag | null {

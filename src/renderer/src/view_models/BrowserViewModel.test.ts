@@ -6,6 +6,7 @@ import {
   createMockAccount,
   createMockWebview,
   createMockEmitter,
+  createEmittableWebview,
   mockElectronAPI,
 } from "../test_util";
 
@@ -364,6 +365,53 @@ describe("BrowserViewModel", () => {
       expect(JSON.parse(sensitiveContext as string)).not.toHaveProperty(
         "currentURL",
       );
+    });
+
+    it("attaches webview diagnostics captured before the failure", async () => {
+      const { webview, emit } = createEmittableWebview();
+
+      const vm = new BrowserViewModel(
+        createMockAccount({ type: "X" }),
+        createMockEmitter(),
+      );
+      const initPromise = vm.init(webview);
+      await vi.waitFor(() => {
+        expect(webview.addEventListener).toHaveBeenCalledWith(
+          "dom-ready",
+          expect.any(Function),
+        );
+      });
+      emit("dom-ready", {});
+      await initPromise;
+
+      emit("console-message", {
+        level: 3,
+        message:
+          "Failed to load resource: the server responded with a status of 404 ()",
+        line: 0,
+        sourceId: "https://abs.twimg.com/vendor-9f31.js",
+      });
+      emit("did-navigate", {
+        url: "https://x.com/i/flow/login?failedScript=vendor",
+      });
+
+      await vm.error(AutomationErrorType.x_unknownError, null, null, true);
+
+      const [, , , , , , sensitiveContext] = vi.mocked(
+        window.electron.database.createErrorReport,
+      ).mock.calls[0];
+      const parsed = JSON.parse(sensitiveContext as string);
+      expect(parsed.webviewDiagnostics.failedScript).toEqual({
+        name: "vendor",
+        origin: "cdn",
+        scriptUrl: "https://abs.twimg.com/vendor-9f31.js",
+        httpStatus: 404,
+      });
+      expect(
+        parsed.webviewDiagnostics.entries.some(
+          (entry: { kind: string }) => entry.kind === "console-error",
+        ),
+      ).toBe(true);
     });
   });
 

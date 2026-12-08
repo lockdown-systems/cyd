@@ -161,6 +161,41 @@ export function createMockWebview(): WebviewTag {
 }
 
 /**
+ * Creates a mock webview plus an `emit` function, for tests that drive
+ * webview events (console-message, did-navigate, ...) by hand. Listeners
+ * registered via addEventListener are invoked with the emitted payload.
+ */
+export function createEmittableWebview(): {
+  webview: WebviewTag;
+  emit: (name: string, event: unknown) => void;
+} {
+  const webview = createMockWebview();
+  const handlers = new Map<string, Array<(event: unknown) => void>>();
+  webview.addEventListener = vi.fn(
+    (name: string, handler: (event: unknown) => void) => {
+      const list = handlers.get(name) ?? [];
+      list.push(handler);
+      handlers.set(name, list);
+    },
+  ) as never;
+  webview.removeEventListener = vi.fn(
+    (name: string, handler: (event: unknown) => void) => {
+      const list = handlers.get(name) ?? [];
+      handlers.set(
+        name,
+        list.filter((h) => h !== handler),
+      );
+    },
+  ) as never;
+  const emit = (name: string, event: unknown) => {
+    for (const handler of [...(handlers.get(name) ?? [])]) {
+      handler(event);
+    }
+  };
+  return { webview, emit };
+}
+
+/**
  * Every method the browser-automation layer adds to a view model. A platform
  * built on the webview-free core must expose none of them.
  */
