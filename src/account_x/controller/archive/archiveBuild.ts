@@ -5,6 +5,8 @@ import { app } from "electron";
 import log from "electron-log/main";
 import { getResourcesPath, getAccountDataPath } from "../../../util";
 import { saveArchive } from "../../archive";
+import { withArchiveDiagnostics } from "../../../fs_diagnostics";
+import { DiagnosticError } from "../../../shared/diagnostics";
 import type { XAccountController } from "../../x_account_controller";
 
 export async function archiveBuild(
@@ -27,26 +29,41 @@ export async function archiveBuild(
 
   log.info("XAccountController.archiveBuild: building archive");
 
-  // Build the archive
-  const assetsPath = path.join(
-    getAccountDataPath("X", controller.account.username),
-    "assets",
-  );
-  if (!fs.existsSync(assetsPath)) {
-    fs.mkdirSync(assetsPath);
-  }
-  const archivePath = path.join(assetsPath, "archive.js");
-  saveArchive(
-    controller.db!,
-    app.getVersion(),
-    controller.account.username,
-    archivePath,
-  );
+  let stage = "prepare";
+  const targetDir = getAccountDataPath("X", controller.account.username);
+  try {
+    // Build the archive
+    const assetsPath = path.join(targetDir, "assets");
+    if (!fs.existsSync(assetsPath)) {
+      fs.mkdirSync(assetsPath);
+    }
+    const archivePath = path.join(assetsPath, "archive.js");
+    stage = "build";
+    await saveArchive(
+      controller.db!,
+      app.getVersion(),
+      controller.account.username,
+      archivePath,
+    );
 
-  // Unzip x-archive.zip to the account data folder using unzipper
-  const archiveZipPath = path.join(getResourcesPath(), "x-archive.zip");
-  const archiveZip = await unzipper.Open.file(archiveZipPath);
-  await archiveZip.extract({
-    path: getAccountDataPath("X", controller.account.username),
-  });
+    // Unzip x-archive.zip to the account data folder using unzipper
+    stage = "extract";
+    const archiveZipPath = path.join(getResourcesPath(), "x-archive.zip");
+    const archiveZip = await unzipper.Open.file(archiveZipPath);
+    await archiveZip.extract({
+      path: targetDir,
+    });
+  } catch (error) {
+    // Blow it up with full diagnostics attached: stage, file handle counts,
+    // target filesystem, and the database's last integrity_check result.
+    if (error instanceof DiagnosticError) {
+      if (controller.dbIntegrity && !error.diagnostics.integrity) {
+        error.diagnostics.integrity = controller.dbIntegrity;
+      }
+      throw error;
+    }
+    throw withArchiveDiagnostics(error, stage, targetDir, {
+      integrity: controller.dbIntegrity ?? "not-run",
+    });
+  }
 }

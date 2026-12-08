@@ -20,6 +20,44 @@ import {
   type ResponseData,
 } from "../../../shared_types";
 import { indexTweet } from "./indexTweet";
+import {
+  DiagnosticError,
+  safeKeys,
+  sanitizeDiagnosticString,
+} from "../../../shared/diagnostics";
+
+const CALLSITE = "X:indexParseTweets/indexParseTweetsResponseData";
+
+// Keys only, never values: enough to tell an X envelope change apart from an
+// empty timeline, without putting account content in the report.
+const shapeDiagnostics = (body: unknown, timeline: unknown) => {
+  const data =
+    body !== null && typeof body === "object"
+      ? (body as Record<string, unknown>).data
+      : undefined;
+  const inner =
+    timeline !== null && typeof timeline === "object"
+      ? (timeline as Record<string, unknown>).timeline
+      : undefined;
+  return {
+    callsite: CALLSITE,
+    topLevelKeys: safeKeys(body),
+    dataKeys: data === undefined ? null : safeKeys(data),
+    timelineKeys:
+      timeline === null || timeline === undefined ? null : safeKeys(timeline),
+    innerTimelineKeys: inner === undefined ? null : safeKeys(inner),
+  };
+};
+
+// What the response body starts with — an HTML error page vs a truncated
+// JSON document — without saying anything about its content.
+const bodyLead = (body: string): string => {
+  const first = body.trimStart().charAt(0);
+  if (first === "{" || first === "[") {
+    return first;
+  }
+  return first === "" ? "empty" : "other";
+};
 
 // The timeline operations Cyd reads. On 2026-09-14 X split
 // UserTweetsAndReplies into UserOriginalsTimeline (the profile timeline),
@@ -88,10 +126,14 @@ function timelineFromBody(
     return body.data.bookmark_timeline_v2;
   }
   if (isXAPIData(body)) {
-    return (body as XAPIData).data.user.result.timeline as XAPITimeline;
+    return (
+      ((body as XAPIData).data.user.result.timeline as XAPITimeline) ?? null
+    );
   }
   if (isXAPIData_v2(body)) {
-    return (body as XAPIData).data.user.result.timeline_v2 as XAPITimeline;
+    return (
+      ((body as XAPIData).data.user.result.timeline_v2 as XAPITimeline) ?? null
+    );
   }
   return null;
 }
@@ -174,9 +216,29 @@ export function indexParseTweetsResponseData(
 
   // For likes and tweets, body is XAPIData
   // For bookmarks, body is XAPIBookmarksData
-  const body: XAPIData | XAPIBookmarksData = JSON.parse(
-    responseData.responseBody,
-  );
+  let body: XAPIData | XAPIBookmarksData;
+  try {
+    body = JSON.parse(responseData.responseBody);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : String(error ?? "unknown");
+    log.error(
+      "XAccountController.indexParseTweetsResponseData: response body was not JSON",
+      { bodyBytes: responseData.responseBody?.length ?? 0 },
+    );
+    throw new DiagnosticError(
+      `Timeline response was not valid JSON: ${sanitizeDiagnosticString(
+        message,
+        200,
+      )}`,
+      {
+        ...shapeDiagnostics(null, null),
+        stage: "json-parse",
+        bodyBytes: responseData.responseBody?.length ?? 0,
+        bodyLead: bodyLead(responseData.responseBody ?? ""),
+      },
+    );
+  }
 
   if (isXAPIError(body)) {
     controller.mitmController.responseData[responseIndex].processed = true;
@@ -192,20 +254,41 @@ export function indexParseTweetsResponseData(
       return false;
     }
 
-    log.error(
-      "XAccountController.indexParseTweetsResponseData: XAPIError",
-      body,
-    );
+    log.error("XAccountController.indexParseTweetsResponseData: XAPIError", {
+      topLevelKeys: safeKeys(body),
+    });
     return false;
   }
 
   const timeline = timelineFromBody(body);
-  if (timeline === null) {
+  if (timeline == null) {
     log.error(
       "XAccountController.indexParseTweetsResponseData: Invalid response data",
-      responseData.responseBody,
+      shapeDiagnostics(body, null),
     );
-    throw new Error("Invalid response data");
+    throw new DiagnosticError(
+      "Timeline response did not contain a recognizable timeline",
+      { ...shapeDiagnostics(body, null), stage: "timeline-unrecognized" },
+    );
+  }
+
+  const instructions = (timeline as XAPITimeline | null)?.timeline
+    ?.instructions;
+  if (!Array.isArray(instructions)) {
+    // X changed its envelope, or the timeline is absent. Keys only — never
+    // the values — distinguish the two without leaking account content.
+    log.error(
+      "XAccountController.indexParseTweetsResponseData: timeline.instructions missing or not an array",
+      shapeDiagnostics(body, timeline),
+    );
+    throw new DiagnosticError(
+      "Timeline response is missing its instructions array",
+      {
+        ...shapeDiagnostics(body, timeline),
+        stage: "instructions-missing",
+        instructionsType: instructions === null ? "null" : typeof instructions,
+      },
+    );
   }
 
   controller.timelineStats.recognizedResponses++;

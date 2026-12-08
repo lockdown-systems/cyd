@@ -59,6 +59,7 @@ import * as Jobs from "./controller/jobs";
 import * as Account from "./controller/account";
 import { fetchTweetsWithMediaAndURLsFromDB } from "./controller/fetchTweetsWithMediaAndURLs";
 import { migrations } from "./controller/migrations";
+import { checkIntegrity } from "../database/integrity";
 import { BlueskyService } from "./controller/bluesky/BlueskyService";
 import { sweepLegacyOAuthCredentials } from "../credentials";
 import { migrateAccountBlueskyOAuthCredentials } from "../bluesky_oauth";
@@ -78,6 +79,12 @@ export class XAccountController extends BaseAccountController<XProgress> {
   // rotation. In memory for this session only: no persistence, no
   // invalidation.
   private observedGraphqlQueryIDs: Record<string, string> = {};
+
+  // Result of the last `PRAGMA integrity_check` run when the database was
+  // opened ("ok", or SQLite's complaint). Attached to archive-build failure
+  // reports so "database disk image is malformed" reports arrive with the
+  // check's own verdict attached.
+  public dbIntegrity: string | null = null;
 
   private blueskyService: BlueskyService | null = null;
 
@@ -231,6 +238,17 @@ export class XAccountController extends BaseAccountController<XProgress> {
     log.info(`XAccountController.initDB: dbPath=${dbPath}`);
     this.db = new Database(dbPath, {});
     this.db.pragma("journal_mode = WAL");
+
+    // Surface a corrupt database at open time instead of at the first query
+    // that trips over it. The result rides along on archive-build failure
+    // reports; it never blocks opening the database.
+    this.dbIntegrity = checkIntegrity(this.db);
+    if (this.dbIntegrity !== "ok") {
+      log.error(
+        `XAccountController.initDB: integrity_check reported: ${this.dbIntegrity}`,
+      );
+    }
+
     runMigrations(this.db, migrations);
 
     // Older versions stored the X-to-Bluesky OAuth state and session in this

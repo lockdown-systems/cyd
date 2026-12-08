@@ -88,6 +88,9 @@ describe("helpers_unfollow.ts", () => {
         success: false,
         shouldRetry: false,
         shouldReload: true,
+        diagnostics: expect.objectContaining({
+          interstitialVisible: false,
+        }),
       });
     });
 
@@ -100,6 +103,9 @@ describe("helpers_unfollow.ts", () => {
         success: false,
         shouldRetry: false,
         shouldReload: true,
+        diagnostics: expect.objectContaining({
+          interstitialVisible: false,
+        }),
       });
     });
 
@@ -116,6 +122,9 @@ describe("helpers_unfollow.ts", () => {
         success: false,
         shouldRetry: false,
         shouldReload: true,
+        diagnostics: expect.objectContaining({
+          interstitialVisible: false,
+        }),
       });
       expect(vm.waitForRateLimit).not.toHaveBeenCalled();
     });
@@ -241,6 +250,151 @@ describe("helpers_unfollow.ts", () => {
       expect(vm.waitForRateLimit).toHaveBeenCalled();
       // The account should not be counted as unfollowed
       expect(vm.progress.accountsUnfollowed).toBe(0);
+    });
+  });
+
+  describe("unfollow diagnostics", () => {
+    const unfollowSelector = '[data-testid$="-unfollow"]';
+    const confirmSelector = 'button[data-testid="confirmationSheetConfirm"]';
+
+    it("reports step, selector and elementFound for a mouseover failure", async () => {
+      vi.spyOn(vm, "scriptMouseoverElementFirst").mockResolvedValue(false);
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toEqual({
+        step: "mouseover",
+        selector: unfollowSelector,
+        elementFound: false,
+        interstitialVisible: false,
+        interstitialKind: null,
+      });
+    });
+
+    it("reports step, selector and elementFound for a click-unfollow failure", async () => {
+      vi.spyOn(vm, "scriptClickElementFirst").mockResolvedValue(false);
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toEqual({
+        step: "click-unfollow",
+        selector: unfollowSelector,
+        elementFound: false,
+        interstitialVisible: false,
+        interstitialKind: null,
+      });
+    });
+
+    it("reports step, selector and elementFound for a confirm-wait failure", async () => {
+      vi.spyOn(vm, "waitForSelector").mockRejectedValue(new Error("timeout"));
+      mockElectron.X.isRateLimited.mockResolvedValue({
+        isRateLimited: false,
+        rateLimitReset: 0,
+      });
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toEqual({
+        step: "wait-for-confirm",
+        selector: confirmSelector,
+        elementFound: false,
+        interstitialVisible: false,
+        interstitialKind: null,
+      });
+    });
+
+    it("reports step, selector and elementFound for a click-confirm failure", async () => {
+      vi.spyOn(vm, "scriptClickElement").mockResolvedValue(false);
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toEqual({
+        step: "click-confirm",
+        selector: confirmSelector,
+        elementFound: false,
+        interstitialVisible: false,
+        interstitialKind: null,
+      });
+    });
+
+    it("detects a subscription interstitial when the probed page shows one", async () => {
+      const webview = vm.getWebview();
+      vi.spyOn(webview!, "executeJavaScript").mockResolvedValue({
+        interstitialVisible: true,
+        interstitialKind: "subscription",
+      });
+      vi.spyOn(vm, "waitForSelector").mockRejectedValue(new Error("timeout"));
+      mockElectron.X.isRateLimited.mockResolvedValue({
+        isRateLimited: false,
+        rateLimitReset: 0,
+      });
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toMatchObject({
+        step: "wait-for-confirm",
+        interstitialVisible: true,
+        interstitialKind: "subscription",
+      });
+    });
+
+    it("survives the interstitial probe throwing", async () => {
+      const webview = vm.getWebview();
+      vi.spyOn(webview!, "executeJavaScript").mockRejectedValue(
+        new Error("webview gone"),
+      );
+      vi.spyOn(vm, "scriptMouseoverElementFirst").mockResolvedValue(false);
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toMatchObject({
+        step: "mouseover",
+        interstitialVisible: false,
+        interstitialProbeError: true,
+      });
+    });
+
+    it("maps each failed step to its own error type", async () => {
+      const cases: Array<
+        [
+          string,
+          () => void,
+          (typeof AutomationErrorType)[keyof typeof AutomationErrorType],
+        ]
+      > = [
+        [
+          "mouseover",
+          () =>
+            vi
+              .spyOn(vm, "scriptMouseoverElementFirst")
+              .mockResolvedValue(false),
+          AutomationErrorType.x_runJob_unfollowEveryone_MouseoverFailed,
+        ],
+        [
+          "click-unfollow",
+          () =>
+            vi.spyOn(vm, "scriptClickElementFirst").mockResolvedValue(false),
+          AutomationErrorType.x_runJob_unfollowEveryone_ClickUnfollowFailed,
+        ],
+        [
+          "click-confirm",
+          () => vi.spyOn(vm, "scriptClickElement").mockResolvedValue(false),
+          AutomationErrorType.x_runJob_unfollowEveryone_ClickConfirmFailed,
+        ],
+      ];
+
+      for (const [, arrange, expected] of cases) {
+        // Reset the step mocks to success so each case exercises only its step
+        vi.mocked(vm.scriptMouseoverElementFirst).mockResolvedValue(true);
+        vi.mocked(vm.scriptClickElementFirst).mockResolvedValue(true);
+        vi.mocked(vm.scriptClickElement).mockResolvedValue(true);
+        vi.mocked(vm.waitForSelector).mockResolvedValue(undefined);
+        vm.progress.accountsUnfollowed = 0;
+        arrange();
+        const result = await DeleteHelpers.unfollowEveryoneProcessIteration(vm);
+        expect(result.errorType).toBe(expected);
+        expect(result.diagnostics).toBeDefined();
+      }
     });
   });
 });

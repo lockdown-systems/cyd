@@ -31,6 +31,18 @@ type Log = {
   message?: any;
 };
 
+/** Where the page was when the error happened. */
+export interface PageSurfaceState {
+  /** document.visibilityState of the host page */
+  visibilityState: string;
+  /** document.hasFocus() of the host page */
+  hasFocus: boolean | null;
+  /** Whether the browser pane was visible in the UI */
+  showBrowser: boolean;
+  /** Whether a webview was attached at all */
+  webviewAttached: boolean;
+}
+
 /**
  * What a failure's page looked like when it happened. Only a platform that
  * drives a browser has a page, so the core attaches nothing.
@@ -47,6 +59,10 @@ export type ErrorReportPageContext = {
   webviewDiagnostics?: WebviewDiagnosticsSnapshot;
   /** The webContents id of the embedded browser, when available. */
   webContentsId?: number;
+  /** Visibility/focus state of the capture surface at failure time. */
+  pageState?: PageSurfaceState;
+  /** Set when capturing the screenshot failed; the report is sent without one. */
+  captureError?: string;
 };
 
 /**
@@ -215,8 +231,17 @@ export class BaseViewModel {
     // place the core is not platform-neutral yet.
     this.emitter?.emit(`x-submit-progress-${this.account?.id}`);
 
-    // Get whatever the platform can say about the page it failed on
-    const pageContext = await this.errorReportPageContext();
+    // Get whatever the platform can say about the page it failed on.
+    // Collecting context must never take the report down with it.
+    let pageContext: ErrorReportPageContext = {};
+    try {
+      pageContext = await this.errorReportPageContext();
+    } catch (contextError) {
+      console.error("errorReportPageContext failed", contextError);
+      pageContext = {
+        captureError: "page context collection failed",
+      };
+    }
 
     // Add logs to sensitiive context data
     if (sensitiveContextData === null) {
@@ -236,6 +261,12 @@ export class BaseViewModel {
       sensitiveContextData,
       "webContentsId",
       pageContext.webContentsId,
+    );
+    assignIfDefined(sensitiveContextData, "pageState", pageContext.pageState);
+    assignIfDefined(
+      sensitiveContextData,
+      "captureError",
+      pageContext.captureError,
     );
 
     // Create the error

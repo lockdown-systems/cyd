@@ -1,5 +1,6 @@
 import CydAPIClient from "../../cyd-api-client";
 import type { DeviceInfo } from "./types";
+import { parsePackagedException } from "../../shared/diagnostics";
 
 // This function checks to see if there's a userEmail and deviceToken, and if so if the
 // deviceToken is valid. The email could still be there, even if the token is invalid.
@@ -203,6 +204,29 @@ export const clearJobsType = (accountID: number): void => {
 // Format an error to include the message and stack trace
 export const formatError = (error: Error): string => {
   return `${error.message}\n\n${error.stack}`;
+};
+
+// Structured view of an error that crossed the IPC boundary. The main
+// process packs errors as a JSON string in `message` (serializeDiagnosticError
+// in src/shared/diagnostics.ts); this parses that back out. Falls back to the
+// raw error for anything else.
+export interface ErrorDetails {
+  message: string;
+  stack?: string;
+  diagnostics?: Record<string, unknown>;
+}
+
+export const formatErrorDetails = (error: unknown): ErrorDetails => {
+  const err = error instanceof Error ? error : new Error(String(error));
+  const packaged = parsePackagedException(err.message);
+  if (packaged) {
+    return {
+      message: packaged.message,
+      stack: packaged.stack ?? err.stack,
+      ...(packaged.diagnostics ? { diagnostics: packaged.diagnostics } : {}),
+    };
+  }
+  return { message: err.message, stack: err.stack };
 };
 
 // Breadcrumb helper functions for wizard pages

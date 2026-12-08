@@ -1,6 +1,6 @@
 import type { XViewModel } from "./view_model";
 import { AutomationErrorType } from "../../automation_errors";
-import { formatError } from "../../util";
+import { formatError, formatErrorDetails } from "../../util";
 import * as AuthOps from "./auth";
 
 export async function syncProgress(vm: XViewModel): Promise<void> {
@@ -103,10 +103,12 @@ export async function runJobArchiveBuild(
     await window.electron.X.archiveBuild(vm.account.id);
     vm.emitter?.emit(`x-update-archive-info-${vm.account.id}`);
   } catch (e) {
+    const details = formatErrorDetails(e);
     await vm.error(
       AutomationErrorType.x_runJob_archiveBuild_ArchiveBuildError,
       {
         error: formatError(e as Error),
+        ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
       },
     );
     return false;

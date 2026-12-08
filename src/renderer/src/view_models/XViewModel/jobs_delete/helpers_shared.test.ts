@@ -7,7 +7,7 @@ import {
   resetElectronAPIMocks,
   createMockXAccount,
 } from "../../../test_util";
-import { createMockXViewModel } from "../test_util";
+import { createMockXViewModel, mockDeleteMutationResult } from "../test_util";
 
 describe("helpers_shared.ts", () => {
   let vm: XViewModel;
@@ -60,23 +60,25 @@ describe("helpers_shared.ts", () => {
 
   describe("deleteContentRetryLoop", () => {
     it("should return success on first try with status 200", async () => {
-      const mockDeleteFn = vi.fn().mockResolvedValue(200);
+      const mockDeleteFn = vi
+        .fn()
+        .mockResolvedValue(mockDeleteMutationResult(200));
 
       const result = await DeleteHelpers.deleteContentRetryLoop(
         vm,
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: true, statusCode: 200 });
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
       expect(mockDeleteFn).toHaveBeenCalledTimes(1);
     });
 
     it("should retry on non-200, non-429 status codes", async () => {
       const mockDeleteFn = vi
         .fn()
-        .mockResolvedValueOnce(500)
-        .mockResolvedValueOnce(500)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(500))
+        .mockResolvedValueOnce(mockDeleteMutationResult(500))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
       vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
 
       const result = await DeleteHelpers.deleteContentRetryLoop(
@@ -84,7 +86,7 @@ describe("helpers_shared.ts", () => {
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: true, statusCode: 200 });
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
       expect(mockDeleteFn).toHaveBeenCalledTimes(3);
       expect(vm.sleep).toHaveBeenCalledTimes(2);
       expect(vm.sleep).toHaveBeenCalledWith(1000);
@@ -93,8 +95,8 @@ describe("helpers_shared.ts", () => {
     it("should handle rate limit (429) and reset tries", async () => {
       const mockDeleteFn = vi
         .fn()
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
       vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -106,12 +108,14 @@ describe("helpers_shared.ts", () => {
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: true, statusCode: 200 });
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
       expect(vm.waitForRateLimit).toHaveBeenCalled();
     });
 
     it("should wait out a pending rate limit before sending the delete", async () => {
-      const mockDeleteFn = vi.fn().mockResolvedValue(200);
+      const mockDeleteFn = vi
+        .fn()
+        .mockResolvedValue(mockDeleteMutationResult(200));
       vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -123,7 +127,7 @@ describe("helpers_shared.ts", () => {
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: true, statusCode: 200 });
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
       expect(vm.waitForRateLimit).toHaveBeenCalledTimes(1);
       expect(mockDeleteFn).toHaveBeenCalledTimes(1);
       expect(
@@ -132,7 +136,9 @@ describe("helpers_shared.ts", () => {
     });
 
     it("should not wait when no rate limit is pending", async () => {
-      const mockDeleteFn = vi.fn().mockResolvedValue(200);
+      const mockDeleteFn = vi
+        .fn()
+        .mockResolvedValue(mockDeleteMutationResult(200));
       vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);
 
       await DeleteHelpers.deleteContentRetryLoop(vm, mockDeleteFn);
@@ -142,7 +148,9 @@ describe("helpers_shared.ts", () => {
     });
 
     it("should return failure after 3 unsuccessful tries", async () => {
-      const mockDeleteFn = vi.fn().mockResolvedValue(500);
+      const mockDeleteFn = vi
+        .fn()
+        .mockResolvedValue(mockDeleteMutationResult(500));
       vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
 
       const result = await DeleteHelpers.deleteContentRetryLoop(
@@ -150,8 +158,46 @@ describe("helpers_shared.ts", () => {
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: false, statusCode: 500 });
+      expect(result).toMatchObject({ success: false, statusCode: 500 });
+      expect(result.diagnostics).toEqual({
+        statusCode: 500,
+        retryCount: 3,
+        rateLimitRemaining: null,
+        rateLimitReset: null,
+        retryAfter: null,
+        bodyKeys: null,
+        errorCodes: null,
+        networkError: false,
+      });
       expect(mockDeleteFn).toHaveBeenCalledTimes(3);
+    });
+
+    it("should surface rate-limit headers and body shape from the final attempt", async () => {
+      const mockDeleteFn = vi.fn().mockResolvedValue(
+        mockDeleteMutationResult(503, {
+          rateLimitRemaining: 3,
+          rateLimitReset: 1893456000,
+          bodyKeys: ["errors"],
+          errorCodes: [131],
+        }),
+      );
+      vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
+
+      const result = await DeleteHelpers.deleteContentRetryLoop(
+        vm,
+        mockDeleteFn,
+      );
+
+      expect(result.diagnostics).toEqual({
+        statusCode: 503,
+        retryCount: 3,
+        rateLimitRemaining: 3,
+        rateLimitReset: 1893456000,
+        retryAfter: null,
+        bodyKeys: ["errors"],
+        errorCodes: [131],
+        networkError: false,
+      });
     });
   });
 
@@ -201,14 +247,32 @@ describe("helpers_shared.ts", () => {
       await DeleteHelpers.deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
-        500,
+        {
+          statusCode: 500,
+          retryCount: 3,
+          rateLimitRemaining: 12,
+          rateLimitReset: 1893456000,
+          retryAfter: null,
+          bodyKeys: ["errors"],
+          errorCodes: [88],
+          networkError: false,
+        },
         { id: "123" },
         0,
       );
 
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
-        { statusCode: 500 },
+        {
+          statusCode: 500,
+          retryCount: 3,
+          rateLimitRemaining: 12,
+          rateLimitReset: 1893456000,
+          retryAfter: null,
+          bodyKeys: ["errors"],
+          errorCodes: [88],
+          networkError: false,
+        },
         { item: { id: "123" }, index: 0 },
         true,
       );

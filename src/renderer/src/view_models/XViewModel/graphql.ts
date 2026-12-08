@@ -1,6 +1,75 @@
 import type { XViewModel } from "./view_model";
 import { X_AUTHORIZATION_HEADER } from "./types";
 import type { XUserInfo, XViewerResults } from "../../types_x";
+import { sanitizeDiagnosticString } from "../../../../shared/diagnostics";
+
+// What the delete mutation observed. Requests run inside the webview, so the
+// only way to know what X returned is to bring it back out of the page. X can
+// answer 5xx with a JSON error body, and its rate-limit headers are the only
+// signal distinguishing "slow down" from "broken"; capture both, but never
+// the body itself — only its shape.
+export interface XDeleteMutationResult {
+  // HTTP status, or 0 if the fetch itself failed (offline, timeout, blocked)
+  status: number;
+  rateLimitRemaining: number | null;
+  rateLimitReset: number | null;
+  retryAfter: number | null;
+  // Top-level keys of the JSON response body, or null if it was not JSON
+  bodyKeys: string[] | null;
+  // Numeric X error codes from errors[].code, if any (never the messages)
+  errorCodes: number[] | null;
+  // True when the fetch threw (no response at all)
+  networkError: boolean;
+}
+
+const EMPTY_MUTATION_RESULT: XDeleteMutationResult = {
+  status: 0,
+  rateLimitRemaining: null,
+  rateLimitReset: null,
+  retryAfter: null,
+  bodyKeys: null,
+  errorCodes: null,
+  networkError: true,
+};
+
+// The webview can hand back anything; normalize whatever it returns into the
+// shape the reports expect.
+export function normalizeDeleteMutationResult(
+  raw: unknown,
+): XDeleteMutationResult {
+  if (typeof raw === "number") {
+    // Legacy/mocked shape: a bare status code
+    return { ...EMPTY_MUTATION_RESULT, status: raw, networkError: raw === 0 };
+  }
+  if (raw === null || typeof raw !== "object") {
+    return { ...EMPTY_MUTATION_RESULT };
+  }
+  const value = raw as Record<string, unknown>;
+  const num = (v: unknown): number | null => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const status = num(value.status);
+  return {
+    status: status ?? 0,
+    rateLimitRemaining: num(value.rateLimitRemaining),
+    rateLimitReset: num(value.rateLimitReset),
+    retryAfter: num(value.retryAfter),
+    bodyKeys: Array.isArray(value.bodyKeys)
+      ? value.bodyKeys
+          .filter((k): k is string => typeof k === "string")
+          .slice(0, 25)
+          .map((k) => sanitizeDiagnosticString(k, 80))
+      : null,
+    errorCodes: Array.isArray(value.errorCodes)
+      ? value.errorCodes
+          .map((c) => Number(c))
+          .filter((n) => Number.isFinite(n))
+          .slice(0, 10)
+      : null,
+    networkError: value.networkError === true,
+  };
+}
 
 export async function graphqlDelete(
   vm: XViewModel,
@@ -8,9 +77,9 @@ export async function graphqlDelete(
   url: string,
   referrer: string,
   body: string,
-): Promise<number> {
+): Promise<XDeleteMutationResult> {
   vm.log("graphqlDelete", [url, body]);
-  return await vm.getWebview()?.executeJavaScript(`
+  const raw: unknown = await vm.getWebview()?.executeJavaScript(`
             (async () => {
                 const transactionID = [...crypto.getRandomValues(new Uint8Array(95))].map((x, i) => (i = x / 255 * 61 | 0, String.fromCharCode(i + (i > 9 ? i > 35 ? 61 : 55 : 48)))).join('');
                 try {
@@ -31,16 +100,51 @@ export async function graphqlDelete(
                         "credentials": "include",
                         "signal": AbortSignal.timeout(5000)
                     })
-                    console.log(response.status);
-                    if (response.status == 200) {
-                        console.log(await response.text());
+                    const header = (name) => {
+                        const value = response.headers.get(name);
+                        const parsed = value === null ? NaN : Number(value);
+                        return Number.isFinite(parsed) ? parsed : null;
+                    };
+                    let bodyKeys = null;
+                    let errorCodes = null;
+                    try {
+                        const text = await response.text();
+                        const parsed = JSON.parse(text);
+                        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                            bodyKeys = Object.keys(parsed).slice(0, 25);
+                            if (Array.isArray(parsed.errors)) {
+                                errorCodes = parsed.errors
+                                    .map((entry) => Number(entry && entry.code))
+                                    .filter((code) => Number.isFinite(code))
+                                    .slice(0, 10);
+                            }
+                        }
+                    } catch {
+                        // Body wasn't JSON; the status and headers still tell the story
                     }
-                    return response.status;
+                    return {
+                        status: response.status,
+                        rateLimitRemaining: header('x-rate-limit-remaining'),
+                        rateLimitReset: header('x-rate-limit-reset'),
+                        retryAfter: header('retry-after'),
+                        bodyKeys: bodyKeys,
+                        errorCodes: errorCodes,
+                        networkError: false
+                    };
                 } catch (e) {
-                    return 0;
+                    return {
+                        status: 0,
+                        rateLimitRemaining: null,
+                        rateLimitReset: null,
+                        retryAfter: null,
+                        bodyKeys: null,
+                        errorCodes: null,
+                        networkError: true
+                    };
                 }
             })();
         `);
+  return normalizeDeleteMutationResult(raw);
 }
 
 export async function graphqlGetViewerUser(

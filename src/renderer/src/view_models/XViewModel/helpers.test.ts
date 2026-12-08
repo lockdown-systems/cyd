@@ -344,6 +344,33 @@ describe("helpers.ts", () => {
       expect(result).toBe(false);
     });
 
+    it("passes IPC diagnostics from a failed archive build into the report", async () => {
+      const packaged = JSON.stringify({
+        message: "database disk image is malformed",
+        name: "SqliteError",
+        stack: "SqliteError: database disk image is malformed\n    at ...",
+        diagnostics: {
+          stage: "build",
+          integrity: "database disk image is malformed",
+          code: "SQLITE_CORRUPT",
+        },
+      });
+      mockElectronX.archiveBuild.mockRejectedValueOnce(new Error(packaged));
+
+      const result = await Helpers.runJobArchiveBuild(mockVM as XViewModel, 0);
+
+      expect(result).toBe(false);
+      expect(mockVM.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_runJob_archiveBuild_ArchiveBuildError,
+        expect.objectContaining({
+          diagnostics: expect.objectContaining({
+            stage: "build",
+            integrity: "database disk image is malformed",
+          }),
+        }),
+      );
+    });
+
     it("should not finish job on error", async () => {
       mockVM.finishJob = vi.fn().mockResolvedValue(undefined);
       mockElectronX.archiveBuild.mockRejectedValueOnce(new Error("Failed"));

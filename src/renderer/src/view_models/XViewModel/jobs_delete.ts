@@ -67,7 +67,7 @@ export async function runJobDeleteTweets(
     vm.currentTweetItem = tweetsToDelete.tweets[i];
 
     // Delete the tweet with retry logic
-    const { success, statusCode } = await deleteContentRetryLoop(vm, () =>
+    const { success, diagnostics } = await deleteContentRetryLoop(vm, () =>
       deleteTweetItem(vm, ct0, tweetsToDelete.tweets[i].id),
     );
 
@@ -95,7 +95,7 @@ export async function runJobDeleteTweets(
       await deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
-        statusCode,
+        diagnostics,
         tweetsToDelete.tweets[i],
         i,
       );
@@ -157,7 +157,7 @@ export async function runJobDeleteRetweets(
     vm.currentTweetItem = tweetsToDelete.tweets[i];
 
     // Delete the retweet with retry logic
-    const { success, statusCode } = await deleteContentRetryLoop(vm, () =>
+    const { success, diagnostics } = await deleteContentRetryLoop(vm, () =>
       deleteRetweetItem(
         vm,
         ct0,
@@ -195,7 +195,7 @@ export async function runJobDeleteRetweets(
       await deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteRetweets_FailedToDelete,
-        statusCode,
+        diagnostics,
         tweetsToDelete.tweets[i],
         i,
       );
@@ -260,7 +260,7 @@ export async function runJobDeleteLikes(
     vm.currentTweetItem = tweetsToDelete.tweets[i];
 
     // Delete the like with retry logic
-    const { success, statusCode } = await deleteContentRetryLoop(vm, () =>
+    const { success, diagnostics } = await deleteContentRetryLoop(vm, () =>
       deleteLikeItem(vm, ct0, tweetsToDelete.tweets[i].id),
     );
 
@@ -288,7 +288,7 @@ export async function runJobDeleteLikes(
       await deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteLikes_FailedToDelete,
-        statusCode,
+        diagnostics,
         tweetsToDelete.tweets[i],
         i,
       );
@@ -351,7 +351,7 @@ export async function runJobDeleteBookmarks(
     vm.currentTweetItem = tweetsToDelete.tweets[i];
 
     // Delete the bookmark with retry logic
-    const { success, statusCode } = await deleteContentRetryLoop(vm, () =>
+    const { success, diagnostics } = await deleteContentRetryLoop(vm, () =>
       deleteBookmarkItem(vm, ct0, tweetsToDelete.tweets[i].id),
     );
 
@@ -379,7 +379,7 @@ export async function runJobDeleteBookmarks(
       await deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteBookmarks_FailedToDelete,
-        statusCode,
+        diagnostics,
         tweetsToDelete.tweets[i],
         i,
       );
@@ -437,7 +437,7 @@ export async function runJobUnfollowEveryone(
       }
 
       if (result.errorTriggered && result.errorType) {
-        await vm.error(result.errorType, {});
+        await vm.error(result.errorType, result.diagnostics ?? {});
         errorTriggered = true;
         break;
       }

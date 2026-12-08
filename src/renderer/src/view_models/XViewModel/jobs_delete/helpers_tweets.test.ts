@@ -8,7 +8,7 @@ import {
   resetElectronAPIMocks,
   createMockXAccount,
 } from "../../../test_util";
-import { createMockXViewModel } from "../test_util";
+import { createMockXViewModel, mockDeleteMutationResult } from "../test_util";
 
 describe("helpers_tweets.ts", () => {
   let vm: XViewModel;
@@ -22,7 +22,9 @@ describe("helpers_tweets.ts", () => {
 
     vi.spyOn(vm, "log").mockReturnValue(undefined);
     vi.spyOn(vm, "error").mockResolvedValue(undefined);
-    vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+    vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+      mockDeleteMutationResult(200),
+    );
   });
 
   afterEach(() => {
@@ -102,7 +104,9 @@ describe("helpers_tweets.ts", () => {
     });
 
     it("should return status code from graphqlDelete", async () => {
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
 
       const result = await DeleteHelpers.deleteTweetItem(
         vm,
@@ -110,7 +114,7 @@ describe("helpers_tweets.ts", () => {
         "tweet-123",
       );
 
-      expect(result).toBe(200);
+      expect(result.status).toBe(200);
     });
   });
 

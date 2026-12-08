@@ -1,6 +1,13 @@
 import type { XViewModel } from "../view_model";
 import { AutomationErrorType } from "../../../automation_errors";
 import { UNFOLLOW_BUTTON_SELECTOR } from "./helpers_shared";
+import {
+  unfollowStepDiagnostics,
+  type UnfollowStep,
+  type UnfollowStepDiagnostics,
+} from "./unfollow_diagnostics";
+
+const CONFIRM_SELECTOR = 'button[data-testid="confirmationSheetConfirm"]';
 
 /**
  * Check if there are any accounts left to unfollow
@@ -18,6 +25,45 @@ export async function unfollowEveryoneCheckIfFinished(
   return false;
 }
 
+export type UnfollowFailure = {
+  success: false;
+  shouldRetry: boolean;
+  shouldReload: boolean;
+  diagnostics: UnfollowStepDiagnostics;
+};
+
+const failure = async (
+  vm: XViewModel,
+  step: UnfollowStep,
+  selector: string,
+  elementFound: boolean,
+  shouldRetry: boolean,
+): Promise<UnfollowFailure> => ({
+  success: false,
+  shouldRetry,
+  shouldReload: true,
+  diagnostics: await unfollowStepDiagnostics(vm, step, selector, elementFound),
+});
+
+/**
+ * The error type for a failed step. Each step maps to the error enum member
+ * that names it, so reports say which step of the flow broke.
+ */
+export function unfollowErrorTypeForStep(
+  step: UnfollowStep,
+): AutomationErrorType {
+  switch (step) {
+    case "mouseover":
+      return AutomationErrorType.x_runJob_unfollowEveryone_MouseoverFailed;
+    case "click-unfollow":
+      return AutomationErrorType.x_runJob_unfollowEveryone_ClickUnfollowFailed;
+    case "wait-for-confirm":
+      return AutomationErrorType.x_runJob_unfollowEveryone_WaitForConfirmButtonFailed;
+    case "click-confirm":
+      return AutomationErrorType.x_runJob_unfollowEveryone_ClickConfirmFailed;
+  }
+}
+
 /**
  * Unfollow the first account in the following list
  *
@@ -26,24 +72,35 @@ export async function unfollowEveryoneCheckIfFinished(
  * UNFOLLOW_BUTTON_SELECTOR and every account after it shifts up one position.
  *
  * @returns Object with success flag, whether the account was rate limited and should be retried
- *   and whether to reload the page
+ *   and whether to reload the page, plus diagnostics when it failed
  */
-export async function unfollowEveryoneUnfollowAccount(
-  vm: XViewModel,
-): Promise<{ success: boolean; shouldRetry: boolean; shouldReload: boolean }> {
+export async function unfollowEveryoneUnfollowAccount(vm: XViewModel): Promise<
+  | {
+      success: true;
+      shouldRetry: boolean;
+      shouldReload: boolean;
+    }
+  | UnfollowFailure
+> {
   // Mouseover the "Following" button on the next user
   if (!(await vm.scriptMouseoverElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return { success: false, shouldRetry: false, shouldReload: true };
+    return failure(vm, "mouseover", UNFOLLOW_BUTTON_SELECTOR, false, false);
   }
 
   // Click the unfollow button
   if (!(await vm.scriptClickElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return { success: false, shouldRetry: false, shouldReload: true };
+    return failure(
+      vm,
+      "click-unfollow",
+      UNFOLLOW_BUTTON_SELECTOR,
+      false,
+      false,
+    );
   }
 
   // Wait for confirm button
   try {
-    await vm.waitForSelector('button[data-testid="confirmationSheetConfirm"]');
+    await vm.waitForSelector(CONFIRM_SELECTOR);
   } catch {
     vm.rateLimitInfo = await window.electron.X.isRateLimited(vm.account.id);
     if (vm.rateLimitInfo.isRateLimited) {
@@ -53,16 +110,12 @@ export async function unfollowEveryoneUnfollowAccount(
     vm.log("unfollowEveryoneUnfollowAccount", [
       "wait for confirm button failed",
     ]);
-    return { success: false, shouldRetry: false, shouldReload: true };
+    return failure(vm, "wait-for-confirm", CONFIRM_SELECTOR, false, false);
   }
 
   // Click the confirm button
-  if (
-    !(await vm.scriptClickElement(
-      'button[data-testid="confirmationSheetConfirm"]',
-    ))
-  ) {
-    return { success: false, shouldRetry: false, shouldReload: true };
+  if (!(await vm.scriptClickElement(CONFIRM_SELECTOR))) {
+    return failure(vm, "click-confirm", CONFIRM_SELECTOR, false, false);
   }
 
   // if we were rate limited the account wasn't actually unfollowed, so
@@ -88,6 +141,7 @@ export async function unfollowEveryoneProcessIteration(
   errorTriggered: boolean;
   errorType: AutomationErrorType | null;
   shouldReload: boolean;
+  diagnostics?: UnfollowStepDiagnostics;
 }> {
   // Check if finished
   if (await unfollowEveryoneCheckIfFinished(vm)) {
@@ -115,8 +169,9 @@ export async function unfollowEveryoneProcessIteration(
     return {
       success: false,
       errorTriggered: true,
-      errorType: AutomationErrorType.x_runJob_unfollowEveryone_MouseoverFailed,
+      errorType: unfollowErrorTypeForStep(result.diagnostics.step),
       shouldReload: result.shouldReload,
+      diagnostics: result.diagnostics,
     };
   }
 

@@ -2,9 +2,9 @@ import path from "path";
 import fs from "fs";
 import os from "os";
 import { glob } from "glob";
-import { URL } from "url";
 import log from "electron-log/main";
 import { exec } from "../../../database";
+import { parseUrlWithDiagnostics } from "../../../url_diagnostics";
 import type { XAccountController } from "../../x_account_controller";
 import type {
   XArchiveAccount,
@@ -248,7 +248,10 @@ export async function importXArchive(
             }
           } else {
             // Import it
-            const url = new URL(like.expandedUrl);
+            const url = parseUrlWithDiagnostics(
+              like.expandedUrl,
+              "importXArchive:like.expandedUrl",
+            );
             let tweetPath = url.pathname + url.search + url.hash;
             if (tweetPath.startsWith("/")) {
               tweetPath = tweetPath.substring(1);

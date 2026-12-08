@@ -28,7 +28,7 @@ export async function saveTweetMedia(
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     const outputFileName = path.join(outputPath, filename);
-    fs.createWriteStream(outputFileName).write(buffer);
+    await fs.promises.writeFile(outputFileName, buffer);
     return outputFileName;
   } catch {
     return "";

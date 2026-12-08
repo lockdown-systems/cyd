@@ -1,0 +1,109 @@
+import fs from "fs";
+import path from "path";
+
+import { DiagnosticError } from "./shared/diagnostics";
+
+/**
+ * Main-process diagnostics for filesystem-heavy failure reports (archive
+ * builds). Everything here is best-effort: when in doubt, omit the field
+ * rather than throw, because diagnostics must never break the flow they
+ * observe. Paths are reduced to basenames and numbers, never full paths.
+ */
+
+export interface OpenFileStats {
+  /** Total entries reported by process.getActiveResourcesInfo(), when available */
+  activeResources: number | null;
+  /** Entries that look like file streams/requests */
+  fileLikeResources: number | null;
+}
+
+export function countOpenFileResources(): OpenFileStats {
+  try {
+    const info = (
+      process as NodeJS.Process & {
+        getActiveResourcesInfo?: () => string[];
+      }
+    ).getActiveResourcesInfo?.();
+    if (!Array.isArray(info)) {
+      return { activeResources: null, fileLikeResources: null };
+    }
+    const fileLike = info.filter((entry) =>
+      /fs|file|stream/i.test(String(entry)),
+    ).length;
+    return { activeResources: info.length, fileLikeResources: fileLike };
+  } catch {
+    return { activeResources: null, fileLikeResources: null };
+  }
+}
+
+export interface TargetFileSystem {
+  /** Device ID of the filesystem holding the target */
+  dev?: number;
+  /** Filesystem type magic from statfs, when the platform exposes it */
+  fsType?: number;
+}
+
+export function targetFileSystem(targetPath: string): TargetFileSystem | null {
+  try {
+    const dir = fs.existsSync(targetPath)
+      ? fs.statSync(targetPath).isDirectory()
+        ? targetPath
+        : path.dirname(targetPath)
+      : path.dirname(targetPath);
+    const out: TargetFileSystem = {};
+    try {
+      out.dev = fs.statSync(dir).dev;
+    } catch {
+      // ignore
+    }
+    // fs.statfs is available on Linux and macOS (Node >= 18.15)
+    const statfs = (
+      fs as typeof fs & {
+        statfsSync?: (p: string) => { type: number | bigint };
+      }
+    ).statfsSync;
+    if (statfs) {
+      try {
+        out.fsType = Number(statfs(dir).type);
+      } catch {
+        // ignore
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wrap an error in a DiagnosticError carrying filesystem diagnostics, so the
+ * failure report can say how many handles the process held and where the
+ * bytes were headed.
+ */
+export function withArchiveDiagnostics(
+  error: unknown,
+  stage: string,
+  targetPath: string,
+  extra?: Record<string, unknown>,
+): DiagnosticError {
+  const err =
+    error instanceof Error
+      ? error
+      : new Error(String(error ?? "Unknown error"));
+  const errnoError = err as NodeJS.ErrnoException;
+  const openFiles = countOpenFileResources();
+  const diagnostics: Record<string, unknown> = {
+    stage,
+    code: errnoError.code ?? null,
+    errno: typeof errnoError.errno === "number" ? errnoError.errno : null,
+    syscall: typeof errnoError.syscall === "string" ? errnoError.syscall : null,
+    target: path.basename(targetPath),
+    ...openFiles,
+    ...(targetFileSystem(targetPath) ?? {}),
+    ...(extra ?? {}),
+  };
+  const wrapped = new DiagnosticError(err.message, diagnostics);
+  wrapped.name = err.name;
+  wrapped.stack = err.stack;
+  return wrapped;
+}

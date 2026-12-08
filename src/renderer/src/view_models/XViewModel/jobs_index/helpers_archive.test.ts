@@ -128,6 +128,47 @@ describe("helpers_archive.ts", () => {
       expect(mockElectron.X.archiveTweet).toHaveBeenCalledWith(1, "123");
     });
 
+    it("reports stage diagnostics when savePage rejects", async () => {
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      // What the main process throws across the IPC boundary: a packaged
+      // exception with diagnostics attached
+      const packaged = JSON.stringify({
+        message: "Current display surface not available for capture",
+        name: "Error",
+        stack: "Error: display surface\n    at savePage",
+        diagnostics: {
+          stage: "capture",
+          code: null,
+          errno: null,
+          syscall: null,
+          basename: "tweet_123",
+          webContentsFound: true,
+          windowVisible: false,
+          windowFocused: false,
+        },
+      });
+      mockElectron.archive.savePage.mockRejectedValueOnce(new Error(packaged));
+
+      const result = await IndexHelpers.archiveSaveTweet(
+        vm,
+        "/output/path",
+        mockTweetItem,
+      );
+
+      expect(result).toBe(false);
+      expect(vm.error).toHaveBeenCalledWith(
+        "x_runJob_archiveTweets_FailedToArchive",
+        expect.objectContaining({
+          diagnostics: expect.objectContaining({
+            stage: "capture",
+            windowVisible: false,
+          }),
+        }),
+        expect.objectContaining({ currentURL: expect.any(String) }),
+        true,
+      );
+    });
+
     it("should handle errors when updating database", async () => {
       mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
       mockElectron.X.archiveTweet.mockRejectedValue(
