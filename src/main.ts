@@ -21,6 +21,7 @@ import mime from "mime-types";
 import electronSquirrelStartup from "electron-squirrel-startup";
 
 import * as database from "./database";
+import { getRecentCertDiagnostics } from "./cert_diagnostics";
 import { defineIPCX } from "./account_x";
 import { defineIPCFacebook } from "./account_facebook";
 import {
@@ -712,6 +713,14 @@ async function createWindow() {
           return "";
         }
       },
+    );
+
+    // Certificate diagnostics (TLS failure investigation). Read-only, and
+    // carries host and certificate metadata only — never URLs or page data.
+    ipcMain.handle(
+      "certDiagnostics:getRecent",
+      (_, host?: string): ReturnType<typeof getRecentCertDiagnostics> =>
+        getRecentCertDiagnostics(typeof host === "string" ? host : undefined),
     );
 
     // Other IPC events

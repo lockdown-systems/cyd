@@ -10,6 +10,11 @@ import log from "electron-log/main";
 import { findOpenPort, getAccountSettingsPath } from "./util";
 import { ResponseData, Account } from "./shared_types";
 import { getAccount } from "./database";
+import {
+  buildCertDiagnostic,
+  evaluateCertificateForHost,
+  recordCertDiagnostic,
+} from "./cert_diagnostics";
 
 class CustomProxy extends Proxy {
   _onError(kind: string, ctx: IContext | null, err: Error) {
@@ -169,37 +174,24 @@ export class MITMController implements IMITMController {
 
     // Verify SSL certificates
     ses.setCertificateVerifyProc((request, callback) => {
-      const certPath = path.join(
-        this.proxySSLCADir,
-        "certs",
-        `${request.hostname}.pem`,
+      // Observe-and-report only: the verification behavior is unchanged, we
+      // just record why Chromium is about to accept or reject this cert.
+      const { verificationResult, diagnostic } = evaluateCertificateForHost(
+        request,
+        path.join(this.proxySSLCADir, "certs"),
+        true,
       );
-      let certData: string;
-      try {
-        certData = fs.readFileSync(certPath).toString();
-      } catch (e) {
+      recordCertDiagnostic(diagnostic);
+      if (diagnostic.verificationPath === "mitm-missing-cert-file") {
         log.error(
-          `MITMController: Account ${this.account?.id}, error reading certificate:`,
-          e,
+          `MITMController: Account ${this.account?.id}, error reading certificate for ${request.hostname}`,
         );
-        // TODO: mark as verified for now
-        callback(0);
-        return;
+      } else if (diagnostic.verificationPath === "mitm-mismatch-chromium") {
+        log.error(
+          `MITMController: Account ${this.account?.id}, certificate mismatch for ${request.hostname}; falling back to Chromium verification`,
+        );
       }
-
-      // Trim whitespace and remove the '\r' characters, to normalize the certificates
-      const certDataTrimmed = certData.trim().replace(/\r/g, "");
-      const requestDataTrimmed = request.certificate.data
-        .trim()
-        .replace(/\r/g, "");
-
-      if (certDataTrimmed == requestDataTrimmed) {
-        // Certificate verified
-        callback(0);
-      } else {
-        // Fallback to Chromium certificate verification
-        callback(-3);
-      }
+      callback(verificationResult);
     });
 
     // Start the proxy
@@ -265,7 +257,8 @@ export class MITMController implements IMITMController {
     ses.setProxy({});
 
     // Use Chromium for SSL verification
-    ses.setCertificateVerifyProc((_request, callback) => {
+    ses.setCertificateVerifyProc((request, callback) => {
+      recordCertDiagnostic(buildCertDiagnostic(request, "chromium", false));
       callback(-3);
     });
   }

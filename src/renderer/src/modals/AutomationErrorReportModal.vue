@@ -3,6 +3,7 @@ import {
   onMounted,
   onUnmounted,
   ref,
+  computed,
   inject,
   Ref,
   getCurrentInstance,
@@ -58,6 +59,23 @@ const errorReportData = (i: number) => {
   }
   return "";
 };
+
+const reportHasCertDiagnostics = (i: number): boolean => {
+  try {
+    const data = errorReports.value[i]?.errorReportData
+      ? JSON.parse(errorReports.value[i].errorReportData)
+      : null;
+    return Boolean(data && data.certDiagnostics);
+  } catch {
+    return false;
+  }
+};
+
+// True when any shown report carries certificate diagnostics, meaning the
+// failure was probably an encrypted-connection problem rather than an X issue.
+const hasCertDiagnostics = computed(() =>
+  errorReports.value.some((_, i) => reportHasCertDiagnostics(i)),
+);
 
 const sensitiveContextData = (i: number) => {
   if (errorReports.value[i].sensitiveContextData) {
@@ -291,6 +309,13 @@ onUnmounted(() => {
                   })
                 }}
               </h5>
+              <div
+                v-if="hasCertDiagnostics"
+                class="alert alert-warning py-2 small"
+                role="alert"
+              >
+                {{ t("errorReport.certGuidance") }}
+              </div>
               <div class="mb-3">
                 <textarea
                   v-model="userDescription"
