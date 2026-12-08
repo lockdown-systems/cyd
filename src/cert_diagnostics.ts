@@ -73,6 +73,12 @@ const validityToISO = (epochSeconds: number | undefined): string | null => {
   return new Date(epochSeconds * 1000).toISOString();
 };
 
+// Values a certificate verify proc passes back to Chromium: 0 accepts the
+// certificate, -3 defers to Chromium's own verification (which will reject
+// an intercepting proxy's untrusted root with ERR_CERT_AUTHORITY_INVALID).
+const VERIFICATION_RESULT_TRUST = 0;
+const VERIFICATION_RESULT_CHROMIUM_DECIDES = -3;
+
 export const buildCertDiagnostic = (
   request: CertificateVerifyRequestLike,
   verificationPath: CertVerificationPath,
@@ -122,7 +128,7 @@ export const evaluateCertificateForHost = (
     // means the read path broke rather than that the cert is untrusted.
     // Preserve the historical behavior and trust it.
     return {
-      verificationResult: 0,
+      verificationResult: VERIFICATION_RESULT_TRUST,
       diagnostic: buildCertDiagnostic(
         request,
         "mitm-missing-cert-file",
@@ -135,7 +141,7 @@ export const evaluateCertificateForHost = (
   const presented = request.certificate?.data ?? "";
   if (normalize(certData) === normalize(presented)) {
     return {
-      verificationResult: 0,
+      verificationResult: VERIFICATION_RESULT_TRUST,
       diagnostic: buildCertDiagnostic(
         request,
         "mitm-generated-match",
@@ -148,7 +154,7 @@ export const evaluateCertificateForHost = (
   // was regenerated between runs. Chromium will reject the proxy cert with
   // ERR_CERT_AUTHORITY_INVALID because it does not trust our MITM CA.
   return {
-    verificationResult: -3,
+    verificationResult: VERIFICATION_RESULT_CHROMIUM_DECIDES,
     diagnostic: buildCertDiagnostic(
       request,
       "mitm-mismatch-chromium",
@@ -157,9 +163,11 @@ export const evaluateCertificateForHost = (
   };
 };
 
-// Ring buffer of recent diagnostics, queried when an error report is built.
+// Ring buffer of recent verifications. Bounded so a long-running session
+// can't grow it without limit, and recent enough that the diagnostic found
+// when an error report is built is almost certainly the one that failed.
 const MAX_ENTRIES = 25;
-const DEFAULT_MAX_AGE_MS = 5 * 60 * 1000;
+const MAX_AGE_MS = 5 * 60 * 1000;
 let entries: CertDiagnostic[] = [];
 
 export const recordCertDiagnostic = (diagnostic: CertDiagnostic): void => {
@@ -169,11 +177,8 @@ export const recordCertDiagnostic = (diagnostic: CertDiagnostic): void => {
   }
 };
 
-export const getRecentCertDiagnostics = (
-  host?: string,
-  maxAgeMs: number = DEFAULT_MAX_AGE_MS,
-): CertDiagnostic[] => {
-  const cutoff = Date.now() - maxAgeMs;
+export const getRecentCertDiagnostics = (host?: string): CertDiagnostic[] => {
+  const cutoff = Date.now() - MAX_AGE_MS;
   const wanted = host?.toLowerCase();
   return entries
     .filter((entry) => Date.parse(entry.at) >= cutoff)
