@@ -171,4 +171,23 @@ describe("MITM certificate verify proc", () => {
     expect(diagnostics[0].verificationPath).toBe("chromium");
     expect(diagnostics[0].proxyConfigured).toBe(false);
   });
+
+  it("does not record verifications Chromium accepts after MITM stops", async () => {
+    const controller = new MITMController(1);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await controller.stopMITM(ses as any);
+    const chromiumProc = ses.setCertificateVerifyProc.mock
+      .calls[1][0] as VerifyProc;
+
+    let result = -1;
+    chromiumProc(
+      makeRequest("ignored", { verificationResult: "OK", errorCode: 0 }),
+      (r: number) => {
+        result = r;
+      },
+    );
+
+    expect(result).toBe(-3);
+    expect(getRecentCertDiagnostics("x.com")).toHaveLength(0);
+  });
 });

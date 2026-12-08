@@ -13,6 +13,7 @@ import {
   AutomationErrorTypeToMessage,
   AutomationErrorType,
 } from "../automation_errors";
+import { isCertRelatedReportData } from "../cert_diagnostics";
 import CydAPIClient from "../../../cyd-api-client";
 import { PostAutomationErrorReportAPIRequest } from "../../../cyd-api-client";
 import Modal from "bootstrap/js/dist/modal";
@@ -52,29 +53,33 @@ const errorReportType = (i: number) => {
   return "Automation error";
 };
 
+const parseReportData = (i: number): Record<string, unknown> | null => {
+  const raw = errorReports.value[i]?.errorReportData;
+  if (!raw) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
 const errorReportData = (i: number) => {
-  if (errorReports.value[i].errorReportData) {
+  const data = parseReportData(i);
+  if (data) {
     console.log("errorReportData", errorReports.value[i].errorReportData);
-    return JSON.parse(errorReports.value[i].errorReportData);
+    return data;
   }
   return "";
 };
 
-const reportHasCertDiagnostics = (i: number): boolean => {
-  try {
-    const data = errorReports.value[i]?.errorReportData
-      ? JSON.parse(errorReports.value[i].errorReportData)
-      : null;
-    return Boolean(data && data.certDiagnostics);
-  } catch {
-    return false;
-  }
-};
-
-// True when any shown report carries certificate diagnostics, meaning the
-// failure was probably an encrypted-connection problem rather than an X issue.
-const hasCertDiagnostics = computed(() =>
-  errorReports.value.some((_, i) => reportHasCertDiagnostics(i)),
+// True when any shown report looks like a certificate failure, meaning the
+// user should see the encrypted-connection guidance rather than nothing.
+const hasCertFailureReport = computed(() =>
+  errorReports.value.some((_, i) =>
+    isCertRelatedReportData(parseReportData(i)),
+  ),
 );
 
 const sensitiveContextData = (i: number) => {
@@ -310,7 +315,7 @@ onUnmounted(() => {
                 }}
               </h5>
               <div
-                v-if="hasCertDiagnostics"
+                v-if="hasCertFailureReport"
                 class="alert alert-warning py-2 small"
                 role="alert"
               >

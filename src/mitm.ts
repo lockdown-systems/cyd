@@ -176,15 +176,17 @@ export class MITMController implements IMITMController {
     ses.setCertificateVerifyProc((request, callback) => {
       // Observe-and-report only: the verification behavior is unchanged, we
       // just record why Chromium is about to accept or reject this cert.
-      const { verificationResult, diagnostic } = evaluateCertificateForHost(
-        request,
-        path.join(this.proxySSLCADir, "certs"),
-        true,
-      );
+      const { verificationResult, diagnostic, readError } =
+        evaluateCertificateForHost(
+          request,
+          path.join(this.proxySSLCADir, "certs"),
+          true,
+        );
       recordCertDiagnostic(diagnostic);
       if (diagnostic.verificationPath === "mitm-missing-cert-file") {
         log.error(
-          `MITMController: Account ${this.account?.id}, error reading certificate for ${request.hostname}`,
+          `MITMController: Account ${this.account?.id}, error reading certificate for ${request.hostname}:`,
+          readError,
         );
       } else if (diagnostic.verificationPath === "mitm-mismatch-chromium") {
         log.error(
@@ -256,9 +258,13 @@ export class MITMController implements IMITMController {
     // Use the default proxy settings again
     ses.setProxy({});
 
-    // Use Chromium for SSL verification
+    // Use Chromium for SSL verification. Only record verifications Chromium
+    // is about to reject — successful checks are noise and would churn the
+    // diagnostic ring buffer away from failures.
     ses.setCertificateVerifyProc((request, callback) => {
-      recordCertDiagnostic(buildCertDiagnostic(request, "chromium", false));
+      if (request.verificationResult && request.verificationResult !== "OK") {
+        recordCertDiagnostic(buildCertDiagnostic(request, "chromium", false));
+      }
       callback(-3);
     });
   }

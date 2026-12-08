@@ -114,13 +114,19 @@ export const evaluateCertificateForHost = (
   request: CertificateVerifyRequestLike,
   certsDir: string,
   proxyConfigured: boolean,
-): { verificationResult: number; diagnostic: CertDiagnostic } => {
+): {
+  verificationResult: number;
+  diagnostic: CertDiagnostic;
+  readError: unknown;
+} => {
   const certPath = path.join(certsDir, `${request.hostname}.pem`);
   let certData: string | null = null;
+  let readError: unknown = null;
   try {
     certData = fs.readFileSync(certPath, "utf8");
-  } catch {
+  } catch (error) {
     certData = null;
+    readError = error;
   }
 
   if (certData === null) {
@@ -134,6 +140,7 @@ export const evaluateCertificateForHost = (
         "mitm-missing-cert-file",
         proxyConfigured,
       ),
+      readError,
     };
   }
 
@@ -147,6 +154,7 @@ export const evaluateCertificateForHost = (
         "mitm-generated-match",
         proxyConfigured,
       ),
+      readError: null,
     };
   }
 
@@ -160,6 +168,7 @@ export const evaluateCertificateForHost = (
       "mitm-mismatch-chromium",
       proxyConfigured,
     ),
+    readError: null,
   };
 };
 

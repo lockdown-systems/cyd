@@ -9,9 +9,55 @@ import type { CertDiagnostic } from "../../shared_types";
  * reporting itself. Hosts only — never URLs, paths, or query strings.
  */
 
+/**
+ * Certificate-class net errors: anything Chromium raises for TLS/certificate
+ * failures (e.g. ERR_CERT_AUTHORITY_INVALID, ERR_CERT_DATE_INVALID,
+ * ERR_SSL_VERSION_OR_CIPHER_MISMATCH). Cert diagnostics are only attached to
+ * these, so an unrelated failure never inherits them.
+ */
+export const isCertRelatedNetError = (
+  netErrorCode: string | null | undefined,
+): boolean => {
+  if (!netErrorCode) return false;
+  return /^ERR_(CERT|SSL)/.test(netErrorCode);
+};
+
+/**
+ * True when a report payload (errorReportData JSON) looks like a
+ * certificate-related failure. Used by the error report modal to decide
+ * whether to show encrypted-connection guidance.
+ */
+export const isCertRelatedReportData = (data: unknown): boolean => {
+  if (data === null || typeof data !== "object") return false;
+  const d = data as {
+    certDiagnostics?: unknown;
+    netErrorCode?: unknown;
+    error?: unknown;
+  };
+  if (d.certDiagnostics) return true;
+  if (
+    typeof d.netErrorCode === "string" &&
+    isCertRelatedNetError(d.netErrorCode)
+  ) {
+    return true;
+  }
+  if (typeof d.error === "string") {
+    const match = /(ERR_[A-Z0-9_]+)/.exec(d.error);
+    if (match && isCertRelatedNetError(match[1])) {
+      return true;
+    }
+    if (/certificate/i.test(d.error)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export type CertFailureFields = {
   netErrorCode?: string;
   netErrorNumber?: number;
+  /** Host only — never the full URL. Always set when the URL parses. */
+  host?: string;
   certDiagnostics?: CertDiagnostic;
 };
 
@@ -57,8 +103,19 @@ export const buildCertFailureFields = async (
   if (netErrorNumber !== undefined) {
     fields.netErrorNumber = netErrorNumber;
   }
-
   const host = hostFromUrl(url);
+  if (host !== null) {
+    fields.host = host;
+  }
+
+  // Only cert-class failures attach diagnostics, so an unrelated error never
+  // inherits a recent certificate verification from the same host.
+  const certClass =
+    isCertRelatedNetError(netErrorCode) || /certificate/i.test(message);
+  if (!certClass) {
+    return fields;
+  }
+
   try {
     const electron = (
       globalThis as { window?: { electron?: CertDiagnosticsBridge } }

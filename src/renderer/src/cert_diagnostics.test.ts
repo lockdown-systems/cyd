@@ -109,6 +109,27 @@ describe("buildCertFailureFields", () => {
     expect(fields.certDiagnostics).toBeUndefined();
   });
 
+  it("does not attach diagnostics to non-certificate errors", async () => {
+    const getRecentCertDiagnostics = vi
+      .fn()
+      .mockResolvedValue([sampleDiagnostic("x.com")]);
+    setElectron({ getRecentCertDiagnostics });
+
+    const timeoutError = new Error(
+      "Error invoking remote method 'GUEST_VIEW_MANAGER_CALL': Error: ERR_TIMED_OUT (-7) loading 'https://x.com/home'",
+    );
+    const fields = await buildCertFailureFields(
+      timeoutError,
+      "https://x.com/home",
+    );
+
+    expect(fields.netErrorCode).toBe("ERR_TIMED_OUT");
+    expect(fields.netErrorNumber).toBe(-7);
+    expect(fields.host).toBe("x.com");
+    expect(fields.certDiagnostics).toBeUndefined();
+    expect(getRecentCertDiagnostics).not.toHaveBeenCalled();
+  });
+
   it("still reports the net error when the diagnostics bridge is missing", async () => {
     setElectron({/* no cert diagnostics API */});
 
@@ -133,5 +154,28 @@ describe("buildCertFailureFields", () => {
 
     expect(fields.netErrorCode).toBe("ERR_CERT_AUTHORITY_INVALID");
     expect(fields.certDiagnostics).toBeUndefined();
+  });
+});
+
+describe("isCertRelatedReportData", () => {
+  it("detects cert diagnostics, cert net errors, and cert wording", async () => {
+    const { isCertRelatedReportData } = await import("./cert_diagnostics");
+    expect(
+      isCertRelatedReportData({ certDiagnostics: { host: "x.com" } }),
+    ).toBe(true);
+    expect(
+      isCertRelatedReportData({ netErrorCode: "ERR_CERT_AUTHORITY_INVALID" }),
+    ).toBe(true);
+    expect(
+      isCertRelatedReportData({ netErrorCode: "ERR_SSL_PROTOCOL_ERROR" }),
+    ).toBe(true);
+    expect(
+      isCertRelatedReportData({ error: "net::ERR_CERT_AUTHORITY_INVALID" }),
+    ).toBe(true);
+    expect(isCertRelatedReportData({ netErrorCode: "ERR_TIMED_OUT" })).toBe(
+      false,
+    );
+    expect(isCertRelatedReportData(null)).toBe(false);
+    expect(isCertRelatedReportData("nope")).toBe(false);
   });
 });
