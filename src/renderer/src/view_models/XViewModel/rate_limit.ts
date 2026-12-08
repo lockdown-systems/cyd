@@ -1,5 +1,5 @@
 import type { XViewModel } from "./view_model";
-import { InternetDownError, URLChangedError } from "../BaseViewModel";
+import { InternetDownError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
 import { formatError } from "../../util";
 import { emptyXRateLimitInfo } from "../../../../shared_types";
@@ -102,7 +102,13 @@ export async function loadURLWithRateLimit(
             "loadURLWithRateLimit",
             `UNEXPECTED, URL change to ${vm.webview?.getURL()}`,
           );
-          throw new URLChangedError(url, vm.webview?.getURL() || "");
+          const actualURL = vm.webview?.getURL() || "";
+          const urlChangedError = await vm.buildURLChangedError(url, actualURL);
+          vm.log("loadURLWithRateLimit", [
+            "redirectContext",
+            urlChangedError.redirectContext,
+          ]);
+          throw urlChangedError;
         } else {
           vm.log(
             "loadURLWithRateLimit",

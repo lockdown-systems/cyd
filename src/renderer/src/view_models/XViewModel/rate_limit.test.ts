@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as RateLimit from "./rate_limit";
 import type { XViewModel } from "./view_model";
+import { XViewModel as XViewModelClass } from "./view_model";
 import { InternetDownError, URLChangedError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
 import type { Account } from "../../../../shared_types";
@@ -41,8 +42,12 @@ describe("rate_limit.ts", () => {
       rateLimitInfo: emptyXRateLimitInfo(),
       webview: {
         getURL: vi.fn().mockImplementation(() => currentURL),
-      } as Partial<XViewModel["webview"]> as XViewModel["webview"],
+        executeJavaScript: vi.fn().mockResolvedValue(""),
+      } as unknown as Partial<XViewModel["webview"]> as XViewModel["webview"],
       cancelWaitForURL: false,
+      state: "RunJobs",
+      loginCompleted: false,
+      viewerFetched: false,
       log: vi.fn(),
       sleep: vi.fn().mockResolvedValue(undefined),
       error: vi.fn().mockResolvedValue(undefined),
@@ -56,6 +61,17 @@ describe("rate_limit.ts", () => {
       } as Partial<XViewModel["emitter"]> as XViewModel["emitter"],
       waitForRateLimit: vi.fn(),
     };
+
+    // Use the real redirect-context construction so the thrown error carries
+    // the same context it would in production.
+    (mockVM as Record<string, unknown>).buildURLChangedError = (
+      XViewModelClass.prototype as unknown as {
+        buildURLChangedError: (
+          expectedURL: string,
+          actualURL: string,
+        ) => Promise<URLChangedError>;
+      }
+    ).buildURLChangedError.bind(mockVM);
   });
 
   afterEach(() => {
@@ -343,6 +359,110 @@ describe("rate_limit.ts", () => {
       // Should call loadURL twice
       expect(mockVM.loadURL).toHaveBeenCalledTimes(2);
       expect(mockVM.waitForRateLimit).toHaveBeenCalledTimes(1);
+    });
+
+    it("attaches a redacted redirectContext to the thrown error", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue(
+        "https://x.com/i/premium_sign_up",
+      );
+      mockVM.state = "RunJobs";
+      mockVM.loginCompleted = true;
+      mockVM.viewerFetched = true;
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/home",
+      ).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(URLChangedError);
+      expect((error as URLChangedError).redirectContext).toEqual({
+        state: "RunJobs",
+        expectedRoute: "/home",
+        actualRouteClass: "premium",
+        hasVisibleSecurityPrompt: false,
+        loginCompleted: true,
+        viewerFetched: true,
+      });
+    });
+
+    it("redacts handle-like segments in the expected route", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue(
+        "https://x.com/notifications",
+      );
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/secretuser/following",
+      ).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(URLChangedError);
+      const context = (error as URLChangedError).redirectContext;
+      expect(context?.expectedRoute).toBe("/<handle>/following");
+      expect(JSON.stringify(context)).not.toContain("secretuser");
+    });
+
+    it("strips query strings from the expected route", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue("https://x.com/home");
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/login?redirect=/secretuser&foo=bar",
+      ).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(URLChangedError);
+      const context = (error as URLChangedError).redirectContext;
+      expect(context?.expectedRoute).toBe("/login");
+      expect(JSON.stringify(context)).not.toContain("secretuser");
+    });
+
+    it("flags a visible security prompt on the actual page", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue(
+        "https://x.com/account/access",
+      );
+      vi.mocked(mockVM.webview!.executeJavaScript).mockResolvedValue(
+        "Unusual activity detected. Verify your identity to continue.",
+      );
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/home",
+      ).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(URLChangedError);
+      const context = (error as URLChangedError).redirectContext;
+      expect(context?.actualRouteClass).toBe("account-access");
+      expect(context?.hasVisibleSecurityPrompt).toBe(true);
+    });
+
+    it("treats a failing security-prompt probe as no prompt", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue(
+        "https://x.com/account/access",
+      );
+      vi.mocked(mockVM.webview!.executeJavaScript).mockRejectedValue(
+        new Error("webview gone"),
+      );
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/home",
+      ).catch((e: unknown) => e);
+
+      expect(
+        (error as URLChangedError).redirectContext?.hasVisibleSecurityPrompt,
+      ).toBe(false);
+    });
+
+    it("classifies about:blank landings as blank", async () => {
+      vi.mocked(mockVM.webview!.getURL).mockReturnValue("about:blank");
+
+      const error = await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/home",
+      ).catch((e: unknown) => e);
+
+      expect((error as URLChangedError).redirectContext?.actualRouteClass).toBe(
+        "blank",
+      );
     });
 
     it("should log important steps", async () => {

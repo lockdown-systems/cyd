@@ -1,5 +1,6 @@
 import { WebviewTag } from "electron";
 import { BrowserViewModel } from "../BrowserViewModel";
+import { URLChangedError } from "../BaseViewModel";
 import {
   ArchiveInfo,
   emptyArchiveInfo,
@@ -21,6 +22,11 @@ import { AutomationErrorType } from "../../automation_errors";
 import { getJobsType, formatError } from "../../util";
 import { xHasSomeData } from "../../util_x";
 import { State, RunJobsState, XViewModelState } from "./types";
+import {
+  buildRedirectContext,
+  detectVisibleSecurityPrompt,
+  withRedirectContext,
+} from "./redirect_context";
 import * as AuthOps from "./auth";
 import * as GraphQLOps from "./graphql";
 import * as RateLimitOps from "./rate_limit";
@@ -47,9 +53,42 @@ export class XViewModel extends BrowserViewModel {
   // Variables related to debugging
   public debugAutopauseEndOfStep: boolean = false;
 
+  // Set by the login flow; carried into the redirectContext of any
+  // URLChangedError thrown afterwards so reports can tell how far login got.
+  public loginCompleted: boolean = false;
+  public viewerFetched: boolean = false;
+
   /** X error reports are about an X account, which a username names. */
   protected get errorReportAccountLabel(): string {
     return this.account?.xAccount?.username ?? "";
+  }
+
+  /**
+   * Build a URLChangedError carrying the redirectContext for this run: where
+   * Cyd wanted to go, a coarse redacted classification of where X actually
+   * took the browser, whether a security prompt is visible, and how far the
+   * login flow had gotten.
+   */
+  async buildURLChangedError(
+    expectedURL: string,
+    actualURL: string,
+  ): Promise<URLChangedError> {
+    const webview = this.webview;
+    const hasVisibleSecurityPrompt = webview
+      ? await detectVisibleSecurityPrompt((code) =>
+          webview.executeJavaScript(code),
+        )
+      : false;
+    const redirectContext = buildRedirectContext({
+      state: this.state,
+      expectedURL,
+      actualURL,
+      hasVisibleSecurityPrompt,
+      loginCompleted: this.loginCompleted,
+      viewerFetched: this.viewerFetched,
+    });
+    this.log("buildURLChangedError", redirectContext);
+    return new URLChangedError(expectedURL, actualURL, [], redirectContext);
   }
 
   async init(webview: WebviewTag) {
@@ -543,9 +582,15 @@ export class XViewModel extends BrowserViewModel {
                 await this.waitForPause();
               }
             } catch (e) {
-              await this.error(AutomationErrorType.x_runJob_UnknownError, {
-                error: formatError(e as Error),
-              });
+              await this.error(
+                AutomationErrorType.x_runJob_UnknownError,
+                withRedirectContext(
+                  {
+                    error: formatError(e as Error),
+                  },
+                  e,
+                ),
+              );
               break;
             }
           }
@@ -571,12 +616,18 @@ export class XViewModel extends BrowserViewModel {
           break;
       }
     } catch (e) {
-      await this.error(AutomationErrorType.x_runError, {
-        error: formatError(e as Error),
-        state: this.state,
-        jobs: this.jobs,
-        currentJobIndex: this.currentJobIndex,
-      });
+      await this.error(
+        AutomationErrorType.x_runError,
+        withRedirectContext(
+          {
+            error: formatError(e as Error),
+            state: this.state,
+            jobs: this.jobs,
+            currentJobIndex: this.currentJobIndex,
+          },
+          e,
+        ),
+      );
     }
   }
 

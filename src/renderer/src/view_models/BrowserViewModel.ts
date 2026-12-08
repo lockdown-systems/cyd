@@ -34,6 +34,18 @@ export class BrowserViewModel extends BaseViewModel {
   }
 
   /**
+   * Build the URLChangedError to throw when navigation lands somewhere
+   * unexpected. The base version carries no extra context; platforms that can
+   * say more about the redirect override this.
+   */
+  async buildURLChangedError(
+    expectedURL: string,
+    actualURL: string,
+  ): Promise<URLChangedError> {
+    return new URLChangedError(expectedURL, actualURL);
+  }
+
+  /**
    * The page the failure happened on: its URL, plus a screenshot when the
    * person could see the browser at the time.
    */
@@ -183,7 +195,10 @@ export class BrowserViewModel extends BaseViewModel {
       // Check if the URL has changed
       if (this.webview.getURL() !== startingURL) {
         this.log("waitForSelector", `URL changed: ${this.webview.getURL()}`);
-        throw new URLChangedError(startingURL, this.webview.getURL());
+        throw await this.buildURLChangedError(
+          startingURL,
+          this.webview.getURL(),
+        );
       }
 
       // Check if we have timed out
@@ -304,7 +319,10 @@ export class BrowserViewModel extends BaseViewModel {
           "waitForSelectorWithinSelector",
           `URL changed: ${this.webview.getURL()}`,
         );
-        throw new URLChangedError(startingURL, this.webview.getURL());
+        throw await this.buildURLChangedError(
+          startingURL,
+          this.webview.getURL(),
+        );
       }
     }
   }
