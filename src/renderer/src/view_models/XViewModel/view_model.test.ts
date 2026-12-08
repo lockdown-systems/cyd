@@ -12,7 +12,11 @@ import * as MigrateJobs from "./jobs_migrate_to_bluesky";
 import { xHasSomeData } from "../../util_x";
 import { getJobsType } from "../../util";
 import type { Account, XJob } from "../../../../shared_types";
-import { createEmittableWebview, createTestTranslator } from "../../test_util";
+import {
+  createEmittableWebview,
+  createTestTranslator,
+  lastErrorReport,
+} from "../../test_util";
 import { AutomationErrorType } from "../../automation_errors";
 import { URLChangedError } from "../BaseViewModel";
 
@@ -977,12 +981,12 @@ describe("XViewModel", () => {
       await vm.run();
 
       expect(createErrorReport).toHaveBeenCalledTimes(1);
-      const [, , errorType, , , , sensitiveContext] =
-        createErrorReport.mock.calls[0];
-      expect(errorType).toBe(AutomationErrorType.x_runJob_UnknownError);
-      const parsed = JSON.parse(sensitiveContext as string);
-      expect(parsed.webContentsId).toBe(1);
-      expect(parsed.webviewDiagnostics.loadPhase).toBe("loading");
+      const report = lastErrorReport(createErrorReport);
+      expect(report.errorType).toBe(AutomationErrorType.x_runJob_UnknownError);
+      expect(report.sensitiveContext.webContentsId).toBe(1);
+      expect(report.sensitiveContext.webviewDiagnostics.loadPhase).toBe(
+        "loading",
+      );
     });
   });
 });

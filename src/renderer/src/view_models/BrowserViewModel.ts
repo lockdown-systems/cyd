@@ -65,19 +65,27 @@ export class BrowserViewModel extends BaseViewModel {
 
     let currentURL: string | undefined;
     let screenshotDataURL: string | undefined;
-    let webContentsId: number | undefined;
     try {
       currentURL = webview.getURL();
-      screenshotDataURL = this.showBrowser
-        ? (await webview.capturePage()).toDataURL()
-        : undefined;
+      try {
+        screenshotDataURL = this.showBrowser
+          ? (await webview.capturePage()).toDataURL()
+          : undefined;
+      } catch {
+        // Screenshot is best-effort; keep the URL we already got.
+        screenshotDataURL = undefined;
+      }
     } catch {
-      // The webview is in no state to be inspected; report what we have.
+      // The webview is in no state to be inspected at all.
     }
+
+    let webContentsId: number | undefined;
     try {
       webContentsId = webview.getWebContentsId();
     } catch {
-      webContentsId = undefined;
+      // The render process may be gone by now; fall back to the id cached at
+      // dom-ready, which is all a crashed webview can still tell us.
+      webContentsId = this.webContentsID ?? undefined;
     }
 
     return {

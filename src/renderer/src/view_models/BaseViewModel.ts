@@ -13,6 +13,17 @@ export {
   InternetDownError,
 } from "./automation_failures";
 
+/** Copy `value` onto `target` only when it is present. */
+function assignIfDefined(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (value !== undefined) {
+    target[key] = value;
+  }
+}
+
 type Log = {
   timestamp: string; // ISO string
   func: string;
@@ -213,20 +224,19 @@ export class BaseViewModel {
     }
     sensitiveContextData.logs = this.logs;
 
-    // Add current URL to sensitive context data
-    if (pageContext.currentURL !== undefined) {
-      sensitiveContextData.currentURL = pageContext.currentURL;
-    }
-
-    // Add webview diagnostics to sensitive context data
-    if (pageContext.webviewDiagnostics !== undefined) {
-      sensitiveContextData.webviewDiagnostics = pageContext.webviewDiagnostics;
-    }
-
-    // Add the webview's webContents id, when there is one
-    if (pageContext.webContentsId !== undefined) {
-      sensitiveContextData.webContentsId = pageContext.webContentsId;
-    }
+    // Copy over whatever page context the platform managed to collect;
+    // absent fields are simply omitted from the report.
+    assignIfDefined(sensitiveContextData, "currentURL", pageContext.currentURL);
+    assignIfDefined(
+      sensitiveContextData,
+      "webviewDiagnostics",
+      pageContext.webviewDiagnostics,
+    );
+    assignIfDefined(
+      sensitiveContextData,
+      "webContentsId",
+      pageContext.webContentsId,
+    );
 
     // Create the error
     await window.electron.database.createErrorReport(

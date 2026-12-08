@@ -394,6 +394,55 @@ describe("WebviewDiagnostics", () => {
     expect(diagnostics.snapshot().loadPhase).toBe("loading");
   });
 
+  it("reports failed when the main frame fails to load, and stays failed through did-stop-loading", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    emit("did-fail-load", {
+      errorCode: -105,
+      errorDescription: "ERR_NAME_NOT_RESOLVED",
+      validatedURL: "https://x.com/",
+      isMainFrame: true,
+    });
+    expect(diagnostics.snapshot().loadPhase).toBe("failed");
+
+    emit("did-stop-loading", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("failed");
+  });
+
+  it("recovers to loading on the next navigation after a failure", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    emit("did-fail-load", {
+      errorCode: -105,
+      errorDescription: "ERR_NAME_NOT_RESOLVED",
+      validatedURL: "https://x.com/",
+      isMainFrame: true,
+    });
+    emit("did-start-loading", {});
+    expect(diagnostics.snapshot().loadPhase).toBe("loading");
+  });
+
+  it("ignores subresource load failures when reporting the load phase", () => {
+    const { webview, emit } = createEmittableWebview();
+    const diagnostics = new WebviewDiagnostics();
+    diagnostics.attach(webview);
+
+    emit("did-start-loading", {});
+    emit("did-fail-load", {
+      errorCode: -404,
+      errorDescription: "ERR_FILE_NOT_FOUND",
+      validatedURL: "https://x.com/app.js",
+      isMainFrame: false,
+    });
+    expect(diagnostics.snapshot().loadPhase).toBe("loading");
+  });
+
   it("resets the load phase when re-attached to a webview", () => {
     const { webview, emit } = createEmittableWebview();
     const diagnostics = new WebviewDiagnostics();

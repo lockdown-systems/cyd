@@ -582,6 +582,9 @@ export class XViewModel extends BrowserViewModel {
                 await this.waitForPause();
               }
             } catch (e) {
+              // The base error() path attaches the webview's diagnostics,
+              // webContentsId and load phase to this report via
+              // errorReportPageContext().
               await this.error(
                 AutomationErrorType.x_runJob_UnknownError,
                 withRedirectContext(

@@ -47,12 +47,13 @@ export interface WebviewDiagnosticsSnapshot {
   /**
    * Where the page was in its load lifecycle when the snapshot was taken:
    * `unknown` before the first load starts, `loading` while a load is in
-   * flight, `ready` once `dom-ready`/`did-stop-loading` fired.
+   * flight, `failed` when a load was reported as failed and nothing has
+   * succeeded since, `ready` once `dom-ready`/`did-stop-loading` fired.
    */
   loadPhase: WebviewLoadPhase;
 }
 
-export type WebviewLoadPhase = "unknown" | "loading" | "ready";
+export type WebviewLoadPhase = "unknown" | "loading" | "failed" | "ready";
 
 /** Keep in step with the cap on the in-memory log buffer in BaseViewModel. */
 const MAX_DIAGNOSTIC_ENTRIES = 20;
@@ -208,11 +209,16 @@ export class WebviewDiagnostics {
       this.loadPhase = "loading";
     }) as (event: never) => void);
 
+    // A failed main-frame load is not "ready" just because loading stopped.
     const markReady = (() => {
-      this.loadPhase = "ready";
+      if (this.loadPhase !== "failed") {
+        this.loadPhase = "ready";
+      }
     }) as (event: never) => void;
     this.listen("did-stop-loading", markReady);
-    this.listen("dom-ready", markReady);
+    this.listen("dom-ready", (() => {
+      this.loadPhase = "ready";
+    }) as (event: never) => void);
 
     this.listen("console-message", ((event: {
       level?: number;
@@ -271,13 +277,17 @@ export class WebviewDiagnostics {
         errorDescription: sanitizeField(String(event.errorDescription ?? "")),
         isMainFrame: Boolean(event.isMainFrame),
       });
+      if (event.isMainFrame) {
+        this.loadPhase = "failed";
+      }
       this.noteNavigation(event.validatedURL);
     }) as (event: never) => void);
   }
 
   /**
-   * Detach from the webview, if any. Captured entries are kept so an error
-   * report written after the webview is torn down can still use them.
+   * Detach from the webview, if any. The captured entries and the last
+   * known load phase are kept, so an error report written after the webview
+   * is torn down still carries the failure story it recorded.
    */
   detach(): void {
     if (this.webview) {
