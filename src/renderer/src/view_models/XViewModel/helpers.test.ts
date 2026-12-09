@@ -340,6 +340,9 @@ describe("helpers.ts", () => {
         expect.objectContaining({
           error: expect.stringContaining("Archive build failed"),
         }),
+        null,
+        false,
+        expect.any(Error),
       );
       expect(result).toBe(false);
     });
@@ -372,6 +375,9 @@ describe("helpers.ts", () => {
             integrity: "database disk image is malformed",
           }),
         }),
+        null,
+        false,
+        expect.any(Error),
       );
     });
 

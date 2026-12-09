@@ -280,6 +280,8 @@ describe("helpers_shared.ts", () => {
         AutomationErrorType.x_runJob_indexTweets_ParseTweetsError,
         expect.objectContaining({ error: expect.any(String) }),
         expect.objectContaining({ latestResponseData: expect.any(String) }),
+        false,
+        expect.any(Error),
       );
     });
   });
