@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, getCurrentInstance, onMounted } from "vue";
+import { ref, getCurrentInstance, onMounted, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { XViewModel, State } from "../../../view_models/XViewModel";
 import { XImportArchiveResponse } from "../../../../../shared_types";
@@ -60,6 +60,25 @@ const startClicked = async () => {
   let unzippedPath: string | null = null;
   let isZip: boolean = false;
 
+  // Mark the import failed: set the failed step's status, record the error,
+  // and clean up the unzipped archive — but only if we extracted it from a
+  // ZIP file, never a folder the user pointed us at directly.
+  const failImport = async (
+    status: Ref<ImportStatus>,
+    error: string,
+    cleanup = true,
+  ) => {
+    status.value = ImportStatus.Failed;
+    errorMessages.value.push(error);
+    importFailed.value = true;
+    if (cleanup && isZip && unzippedPath) {
+      await window.electron.X.deleteUnzippedXArchive(
+        props.model.account.id,
+        unzippedPath,
+      );
+    }
+  };
+
   // Does importFromArchivePath end with .zip?
   if (!importFromArchivePath.value.endsWith(".zip")) {
     unzippedPath = importFromArchivePath.value;
@@ -73,9 +92,8 @@ const startClicked = async () => {
         importFromArchivePath.value,
       );
     } catch (e) {
-      statusValidating.value = ImportStatus.Failed;
-      errorMessages.value.push(`${e}`);
-      importFailed.value = true;
+      // Unzipping failed, so there is no extracted archive to clean up
+      await failImport(statusValidating, `${e}`, false);
       return;
     }
     if (unzippedPath === null) {
@@ -95,29 +113,11 @@ const startClicked = async () => {
       unzippedPath,
     );
   } catch (e) {
-    statusValidating.value = ImportStatus.Failed;
-    errorMessages.value.push(`${e}`);
-    importFailed.value = true;
-    // Only delete the unzipped archive if we extracted it from a ZIP file
-    if (isZip) {
-      await window.electron.X.deleteUnzippedXArchive(
-        props.model.account.id,
-        unzippedPath,
-      );
-    }
+    await failImport(statusValidating, `${e}`);
     return;
   }
   if (verifyResp !== null) {
-    statusValidating.value = ImportStatus.Failed;
-    errorMessages.value.push(verifyResp);
-    importFailed.value = true;
-    // Only delete the unzipped archive if we extracted it from a ZIP file
-    if (isZip) {
-      await window.electron.X.deleteUnzippedXArchive(
-        props.model.account.id,
-        unzippedPath,
-      );
-    }
+    await failImport(statusValidating, verifyResp);
     return;
   }
   statusValidating.value = ImportStatus.Finished;
@@ -129,21 +129,29 @@ const startClicked = async () => {
       "tmp",
     );
     if (!unzippedPath) {
-      statusValidating.value = ImportStatus.Failed;
-      errorMessages.value.push(t("importing.failedToGetAccountDataPath"));
-      importFailed.value = true;
+      // The account data path is not an extracted archive; nothing to clean up
+      await failImport(
+        statusValidating,
+        t("importing.failedToGetAccountDataPath"),
+        false,
+      );
       return;
     }
   }
 
   // Import tweets
   statusImportingTweets.value = ImportStatus.Active;
-  const tweetsResp: XImportArchiveResponse =
-    await window.electron.X.importXArchive(
+  let tweetsResp: XImportArchiveResponse;
+  try {
+    tweetsResp = await window.electron.X.importXArchive(
       props.model.account.id,
       unzippedPath,
       "tweets",
     );
+  } catch (e) {
+    await failImport(statusImportingTweets, `${e}`);
+    return;
+  }
   tweetCountString.value = createCountString(
     tweetsResp.importCount,
     tweetsResp.skipCount,
@@ -163,12 +171,17 @@ const startClicked = async () => {
 
   // Import likes
   statusImportingLikes.value = ImportStatus.Active;
-  const likesResp: XImportArchiveResponse =
-    await window.electron.X.importXArchive(
+  let likesResp: XImportArchiveResponse;
+  try {
+    likesResp = await window.electron.X.importXArchive(
       props.model.account.id,
       unzippedPath,
       "likes",
     );
+  } catch (e) {
+    await failImport(statusImportingLikes, `${e}`);
+    return;
+  }
   likeCountString.value = createCountString(
     likesResp.importCount,
     likesResp.skipCount,
@@ -191,13 +204,7 @@ const startClicked = async () => {
   try {
     await window.electron.X.archiveBuild(props.model.account.id);
   } catch (e) {
-    statusBuildCydArchive.value = ImportStatus.Failed;
-    errorMessages.value.push(`${e}`);
-    importFailed.value = true;
-    await window.electron.X.deleteUnzippedXArchive(
-      props.model.account.id,
-      unzippedPath,
-    );
+    await failImport(statusBuildCydArchive, `${e}`);
     return;
   }
   emitter.emit(`x-update-archive-info-${props.model.account.id}`);

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as IndexHelpers from "./index";
+import * as HelpersTweets from "./helpers_tweets";
 import type { XViewModel } from "../view_model";
 import { TimeoutError, URLChangedError } from "../../BaseViewModel";
 import { AutomationErrorType } from "../../../automation_errors";
@@ -328,7 +329,7 @@ describe("helpers_shared.ts", () => {
     it("should complete when verified as done", async () => {
       mockElectron.X.indexIsThereMore.mockResolvedValue(false);
       vi.spyOn(
-        IndexHelpers,
+        HelpersTweets,
         "indexTweetsVerifyThereIsNoMore",
       ).mockResolvedValue(true);
 

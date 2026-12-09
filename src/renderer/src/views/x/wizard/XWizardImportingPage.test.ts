@@ -5,332 +5,226 @@ import { XViewModel, State } from "../../../view_models/XViewModel";
 import type { XAccount } from "../../../../../shared_types";
 import { createMockAccount, mockElectronAPI } from "../../../test_util";
 import i18n from "../../../i18n";
+import mitt from "mitt";
 
 vi.mock("../../../util", () => ({
   getBreadcrumbIcon: vi.fn(() => "icon"),
 }));
 
-// Mock child components
-vi.mock("../../shared_components/RunningIcon.vue", () => ({
-  default: {
-    name: "RunningIcon",
-    template: "<div></div>",
-  },
-}));
-
-vi.mock("../../shared_components/wizard/BaseWizardPage.vue", () => ({
-  default: {
-    name: "BaseWizardPage",
-    template: "<div><slot></slot></div>",
-    props: ["breadcrumbProps", "buttonProps"],
-  },
-}));
+// NOTE: the real BaseWizardPage is used on purpose. The previous version of
+// this suite stubbed it with a default-slot-only <div>, which rendered no
+// content at all — every interaction below was guarded by `if (el)` and
+// passed without asserting anything.
 
 describe("XWizardImportingPage", () => {
   let wrapper: VueWrapper;
-  let mockEmitter: {
-    on: ReturnType<typeof vi.fn>;
-    emit: ReturnType<typeof vi.fn>;
-  };
-
   const createMockModel = (
     accountOverrides: { xAccount?: Partial<XAccount> } = {},
-  ): Partial<XViewModel> => ({
-    account: createMockAccount({
-      xAccount: {
-        archiveOnly: false,
-        ...accountOverrides.xAccount,
-      } as XAccount,
-    }),
-    reloadAccount: vi.fn().mockResolvedValue(undefined),
-  });
+  ): Partial<XViewModel> =>
+    ({
+      account: createMockAccount({
+        xAccount: {
+          archiveOnly: false,
+          ...accountOverrides.xAccount,
+        } as XAccount,
+      }),
+      reloadAccount: vi.fn().mockResolvedValue(undefined),
+    }) as unknown as Partial<XViewModel>;
+
+  const mountPage = async (mockModel: Partial<XViewModel>) => {
+    const w = mount(XWizardImportingPage, {
+      props: {
+        model: mockModel as XViewModel,
+      },
+      global: {
+        plugins: [i18n],
+        config: {
+          globalProperties: {
+            emitter: mitt(),
+          },
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return w;
+  };
+
+  const clickButton = async (w: VueWrapper, text: string) => {
+    const button = w.findAll("button").find((btn) => btn.text().includes(text));
+    expect(button, `button "${text}" should render`).toBeTruthy();
+    (button!.element as HTMLButtonElement).click();
+    await w.vm.$nextTick();
+    // Let the async import pipeline settle
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
 
   beforeEach(() => {
     mockElectronAPI();
-    mockEmitter = {
-      on: vi.fn(),
-      emit: vi.fn(),
-    };
     vi.clearAllMocks();
-
-    // Mock platform
-    window.electron.getPlatform = vi.fn().mockResolvedValue("darwin");
-
-    // Mock X import functions
-    window.electron.X.unzipXArchive = vi
-      .fn()
-      .mockResolvedValue("/path/to/unzipped");
-    window.electron.X.verifyXArchive = vi.fn().mockResolvedValue(null);
-    window.electron.X.importXArchive = vi.fn().mockResolvedValue({
-      status: "success",
-      importCount: 100,
-      skipCount: 0,
-      errorMessage: "",
-    });
-    window.electron.X.archiveBuild = vi.fn().mockResolvedValue(undefined);
-    window.electron.X.deleteUnzippedXArchive = vi
-      .fn()
-      .mockResolvedValue(undefined);
-    window.electron.X.setConfig = vi.fn().mockResolvedValue(undefined);
-    window.electron.showOpenDialog = vi
-      .fn()
-      .mockResolvedValue("/path/to/archive.zip");
-  });
-
-  describe("basic rendering", () => {
-    it("should mount importing page component", async () => {
-      const mockModel = createMockModel();
-
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
-
-      expect(wrapper.exists()).toBe(true);
-    });
-
-    it("should render BaseWizardPage wrapper", async () => {
-      const mockModel = createMockModel();
-
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
-
-      expect(wrapper.findComponent({ name: "BaseWizardPage" }).exists()).toBe(
-        true,
-      );
+    const electron = window.electron as unknown as {
+      getPlatform: ReturnType<typeof vi.fn>;
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      getAccountDataPath: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    electron.getPlatform.mockResolvedValue("darwin");
+    electron.showOpenDialog = vi.fn();
+    electron.getAccountDataPath = vi.fn().mockResolvedValue("/tmp/unzipped");
+    Object.assign(electron.X, {
+      unzipXArchive: vi.fn().mockResolvedValue("/tmp/unzipped"),
+      verifyXArchive: vi.fn().mockResolvedValue(null),
+      importXArchive: vi.fn().mockResolvedValue({
+        status: "success",
+        importCount: 10,
+        skipCount: 0,
+        errorMessage: "",
+        updatedArchivePath: undefined,
+      }),
+      archiveBuild: vi.fn().mockResolvedValue(undefined),
+      deleteUnzippedXArchive: vi.fn().mockResolvedValue(undefined),
+      setConfig: vi.fn().mockResolvedValue(undefined),
     });
   });
 
-  describe("navigation", () => {
-    it("should emit setState with WizardImportStart when Back clicked in normal mode", async () => {
-      const mockModel = createMockModel({ xAccount: { archiveOnly: false } });
+  it("keeps Start Import disabled until an archive path is chosen", async () => {
+    wrapper = await mountPage(createMockModel());
 
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const backButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Back"));
-
-      if (backButton) {
-        (backButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
-
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([
-          State.WizardImportStart,
-        ]);
-      }
-    });
-
-    it("should emit setState with WizardArchiveOnly when Back clicked in archive-only mode", async () => {
-      const mockModel = createMockModel({ xAccount: { archiveOnly: true } });
-
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const backButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Back"));
-
-      if (backButton) {
-        (backButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
-
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([
-          State.WizardArchiveOnly,
-        ]);
-      }
-    });
+    const start = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("Start Import"));
+    expect(start).toBeTruthy();
+    expect((start!.element as HTMLButtonElement).disabled).toBe(true);
   });
 
-  describe("file selection", () => {
-    it("should open file dialog when browse clicked", async () => {
-      const mockModel = createMockModel();
+  it("emits setState WizardImportStart on Back (non archive-only account)", async () => {
+    wrapper = await mountPage(createMockModel());
 
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
+    await clickButton(wrapper, "Back to Import X Archive");
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const browseButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Browse"));
-
-      if (browseButton) {
-        (browseButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-
-        expect(window.electron.showOpenDialog).toHaveBeenCalled();
-      }
-    });
+    expect(wrapper.emitted("setState")).toEqual([[State.WizardImportStart]]);
   });
 
-  describe("platform detection", () => {
-    it("should detect platform on mount", async () => {
-      const mockModel = createMockModel();
+  it("emits setState WizardArchiveOnly on Back for archive-only accounts", async () => {
+    wrapper = await mountPage(
+      createMockModel({ xAccount: { archiveOnly: true } }),
+    );
 
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
+    await clickButton(wrapper, "Back to Import X Archive");
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      expect(window.electron.getPlatform).toHaveBeenCalled();
-    });
+    expect(wrapper.emitted("setState")).toEqual([[State.WizardArchiveOnly]]);
   });
 
-  describe("import process", () => {
-    it("should show import progress when started", async () => {
-      const mockModel = createMockModel();
+  it("runs the full zip import pipeline and records the finish timestamp", async () => {
+    const electron = window.electron as unknown as {
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    electron.showOpenDialog.mockResolvedValue("/downloads/archive.zip");
 
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
+    wrapper = await mountPage(createMockModel());
+    await clickButton(wrapper, "Browse for Archive");
+    await clickButton(wrapper, "Start Import");
+    // Let the whole import pipeline run
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Set a path first
-      const input = wrapper.find('input[type="text"]');
-      if (input.exists()) {
-        await input.setValue("/path/to/archive.zip");
-      }
-
-      const startButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Start Import"));
-
-      if (startButton && !startButton.attributes("disabled")) {
-        (startButton.element as HTMLButtonElement).click();
-        await new Promise((resolve) => setTimeout(resolve, 100));
-
-        // Should show some progress indication
-        expect(wrapper.text()).toContain("Validating");
-      }
-    });
+    expect(electron.X.unzipXArchive).toHaveBeenCalledWith(
+      expect.any(Number),
+      "/downloads/archive.zip",
+    );
+    expect(electron.X.verifyXArchive).toHaveBeenCalledWith(
+      expect.any(Number),
+      "/tmp/unzipped",
+    );
+    expect(electron.X.importXArchive).toHaveBeenCalledTimes(2);
+    expect(electron.X.archiveBuild).toHaveBeenCalled();
+    // A zip import must clean up the extracted folder
+    expect(electron.X.deleteUnzippedXArchive).toHaveBeenCalledWith(
+      expect.any(Number),
+      "/tmp/unzipped",
+    );
+    expect(electron.X.setConfig).toHaveBeenCalledWith(
+      expect.any(Number),
+      "lastFinishedJob_importArchive",
+      expect.any(String),
+    );
+    expect(wrapper.text()).toContain("Import finished successfully");
   });
 
-  describe("error handling", () => {
-    it("should display error messages when import fails", async () => {
-      window.electron.X.verifyXArchive = vi
-        .fn()
-        .mockResolvedValue("Invalid archive");
+  it("does not delete a user-provided folder when the build fails", async () => {
+    const electron = window.electron as unknown as {
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    // Simulate choosing a folder (no .zip extension)
+    electron.showOpenDialog.mockResolvedValue("/Users/me/my-archive");
+    electron.X.archiveBuild.mockRejectedValue(new Error("build exploded"));
 
-      const mockModel = createMockModel();
+    wrapper = await mountPage(createMockModel());
+    await clickButton(wrapper, "Browse for Archive");
+    await clickButton(wrapper, "Start Import");
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-      wrapper = mount(XWizardImportingPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-          config: {
-            globalProperties: {
-              emitter: mockEmitter,
-            },
-          },
-        },
-      });
+    expect(wrapper.text()).toContain("Import failed");
+    // The user's own folder must never be deleted
+    expect(electron.X.deleteUnzippedXArchive).not.toHaveBeenCalled();
+  });
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+  it("deletes the extracted folder when the build fails for a zip import", async () => {
+    const electron = window.electron as unknown as {
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    electron.showOpenDialog.mockResolvedValue("/downloads/archive.zip");
+    electron.X.archiveBuild.mockRejectedValue(new Error("build exploded"));
 
-      // Set a path first
-      const input = wrapper.find('input[type="text"]');
-      if (input.exists()) {
-        await input.setValue("/path/to/archive.zip");
-      }
+    wrapper = await mountPage(createMockModel());
+    await clickButton(wrapper, "Browse for Archive");
+    await clickButton(wrapper, "Start Import");
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-      const startButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Start Import"));
+    expect(wrapper.text()).toContain("Import failed");
+    expect(electron.X.deleteUnzippedXArchive).toHaveBeenCalledWith(
+      expect.any(Number),
+      "/tmp/unzipped",
+    );
+  });
 
-      if (startButton && !startButton.attributes("disabled")) {
-        (startButton.element as HTMLButtonElement).click();
-        await new Promise((resolve) => setTimeout(resolve, 200));
+  it("shows the error and cleans up a zip extraction when verification fails", async () => {
+    const electron = window.electron as unknown as {
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    electron.showOpenDialog.mockResolvedValue("/downloads/archive.zip");
+    electron.X.verifyXArchive.mockResolvedValue("not a valid X archive");
 
-        // Should show error
-        const alerts = wrapper.findAll(".alert-danger");
-        expect(alerts.length).toBeGreaterThan(0);
-      }
-    });
+    wrapper = await mountPage(createMockModel());
+    await clickButton(wrapper, "Browse for Archive");
+    await clickButton(wrapper, "Start Import");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.text()).toContain("Import failed");
+    expect(wrapper.text()).toContain("not a valid X archive");
+    expect(electron.X.deleteUnzippedXArchive).toHaveBeenCalledWith(
+      expect.any(Number),
+      "/tmp/unzipped",
+    );
+    expect(electron.X.importXArchive).not.toHaveBeenCalled();
+  });
+
+  it("shows an error instead of hanging when the tweet import throws", async () => {
+    const electron = window.electron as unknown as {
+      showOpenDialog: ReturnType<typeof vi.fn>;
+      X: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    electron.showOpenDialog.mockResolvedValue("/downloads/archive.zip");
+    electron.X.importXArchive.mockRejectedValue(new Error("disk full"));
+
+    wrapper = await mountPage(createMockModel());
+    await clickButton(wrapper, "Browse for Archive");
+    await clickButton(wrapper, "Start Import");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.text()).toContain("Import failed");
+    expect(wrapper.text()).toContain("disk full");
   });
 });

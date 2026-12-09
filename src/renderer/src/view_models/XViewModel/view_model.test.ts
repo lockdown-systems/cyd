@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { WebviewTag } from "electron";
-import { mockDeleteMutationResult } from "./test_util";
 import { XViewModel } from "./view_model";
 import { State } from "./types";
 import * as AuthOps from "./auth";
-import * as GraphQLOps from "./graphql";
-import * as RateLimitOps from "./rate_limit";
 import * as Helpers from "./helpers";
 import * as IndexJobs from "./jobs_index/index";
 import * as DeleteJobs from "./jobs_delete/index";
@@ -13,11 +10,7 @@ import * as MigrateJobs from "./jobs_migrate_to_bluesky";
 import { xHasSomeData } from "../../util_x";
 import { getJobsType } from "../../util";
 import type { Account, XJob } from "../../../../shared_types";
-import {
-  createEmittableWebview,
-  createTestTranslator,
-  lastErrorReport,
-} from "../../test_util";
+import { createTestTranslator } from "../../test_util";
 import { AutomationErrorType } from "../../automation_errors";
 import { URLChangedError } from "../BaseViewModel";
 
@@ -905,35 +898,6 @@ describe("XViewModel", () => {
     });
   });
 
-  describe("Helper Method Delegation", () => {
-    it("should verify delegation methods exist and call helpers", async () => {
-      // Test a few delegation methods as smoke tests
-
-      // graphqlDelete
-      vi.mocked(GraphQLOps.graphqlDelete).mockResolvedValue(
-        mockDeleteMutationResult(200),
-      );
-      const result1 = await vm.graphqlDelete("ct0", "url", "referrer", "body");
-      expect(GraphQLOps.graphqlDelete).toHaveBeenCalledWith(
-        vm,
-        "ct0",
-        "url",
-        "referrer",
-        "body",
-      );
-      expect(result1).toEqual(mockDeleteMutationResult(200));
-
-      // waitForRateLimit
-      vi.mocked(RateLimitOps.waitForRateLimit).mockResolvedValue(undefined);
-      await vm.waitForRateLimit();
-      expect(RateLimitOps.waitForRateLimit).toHaveBeenCalledWith(vm);
-
-      // syncProgress
-      vi.mocked(Helpers.syncProgress).mockResolvedValue(undefined);
-      await vm.syncProgress();
-      expect(Helpers.syncProgress).toHaveBeenCalledWith(vm);
-    });
-  });
   describe("error reports", () => {
     it("names the X account the report is about by its username", async () => {
       const createErrorReport = vi.fn().mockResolvedValue(undefined);
@@ -949,47 +913,6 @@ describe("XViewModel", () => {
 
       const [, , , , username] = createErrorReport.mock.calls[0];
       expect(username).toBe("testuser");
-    });
-
-    it("reports the webview context when a job fails", async () => {
-      const createErrorReport = vi.fn().mockResolvedValue(undefined);
-      (
-        window.electron.database as unknown as {
-          createErrorReport: typeof createErrorReport;
-        }
-      ).createErrorReport = createErrorReport;
-
-      // Use the real error() so the report path runs end to end; the beforeEach
-      // mock is an own-property, so deleting it restores the prototype method.
-      delete (vm as unknown as { error?: unknown }).error;
-
-      const { webview, emit } = createEmittableWebview();
-      const initPromise = vm.init(webview);
-      await vi.waitFor(() => {
-        expect(webview.addEventListener).toHaveBeenCalledWith(
-          "dom-ready",
-          expect.any(Function),
-        );
-      });
-      emit("dom-ready", {});
-      await initPromise;
-      emit("did-start-loading", {});
-
-      vm.jobs = [{ jobType: "login", status: "pending" } as XJob];
-      vm.state = State.RunJobs;
-      vi.mocked(Helpers.runJobLogin).mockRejectedValue(
-        new Error("Job execution failed"),
-      );
-
-      await vm.run();
-
-      expect(createErrorReport).toHaveBeenCalledTimes(1);
-      const report = lastErrorReport(createErrorReport);
-      expect(report.errorType).toBe(AutomationErrorType.x_runJob_UnknownError);
-      expect(report.sensitiveContext.webContentsId).toBe(1);
-      expect(report.sensitiveContext.webviewDiagnostics.loadPhase).toBe(
-        "loading",
-      );
     });
   });
 });

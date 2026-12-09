@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { FacebookViewModel } from "./view_model";
 import * as AuthOps from "./auth";
+import * as LangJobs from "./jobs_lang";
 import {
   State,
   RunJobsState,
@@ -376,6 +377,67 @@ describe("FacebookViewModel", () => {
       await vm.runJob(0);
 
       expect(vm.log).toHaveBeenCalledWith("runJob", "running job login");
+    });
+  });
+
+  describe("runJob saveUserLang reordering", () => {
+    it("cancels setLangToEnglish and restoreUserLang when already English (US)", async () => {
+      const vm = createMockFacebookViewModel({
+        facebookAccount: { accountID: "123456789", userLang: "English (US)" },
+      });
+      vm.jobs = [
+        createMockJob("saveUserLang", { id: 1 }),
+        createMockJob("setLangToEnglish", { id: 2 }),
+        createMockJob("deleteActivity", { id: 3 }),
+        createMockJob("restoreUserLang", { id: 4 }),
+      ];
+
+      vi.spyOn(LangJobs, "runJobSaveUserLang").mockResolvedValue(undefined);
+
+      await vm.runJob(0);
+
+      // Both English-only jobs are canceled in the database...
+      const updatedTypes = (
+        window.electron.Facebook.updateJob as ReturnType<typeof vi.fn>
+      ).mock.calls.map(
+        (call) =>
+          JSON.parse(call[1] as string) as { jobType: string; status: string },
+      );
+      const canceled = updatedTypes.filter((j) => j.status === "canceled");
+      expect(canceled.map((j) => j.jobType).sort()).toEqual([
+        "restoreUserLang",
+        "setLangToEnglish",
+      ]);
+
+      // ...and removed from the in-memory queue so the runner moves on to
+      // deleteActivity without ever running them
+      expect(vm.jobs.map((j) => j.jobType)).toEqual([
+        "saveUserLang",
+        "deleteActivity",
+      ]);
+    });
+
+    it("keeps the English jobs when the account is not in English (US)", async () => {
+      const vm = createMockFacebookViewModel({
+        facebookAccount: { accountID: "123456789", userLang: "Spanish" },
+      });
+      vm.jobs = [
+        createMockJob("saveUserLang", { id: 1 }),
+        createMockJob("setLangToEnglish", { id: 2 }),
+        createMockJob("deleteActivity", { id: 3 }),
+        createMockJob("restoreUserLang", { id: 4 }),
+      ];
+
+      vi.spyOn(LangJobs, "runJobSaveUserLang").mockResolvedValue(undefined);
+
+      await vm.runJob(0);
+
+      expect(vm.jobs.map((j) => j.jobType)).toEqual([
+        "saveUserLang",
+        "setLangToEnglish",
+        "deleteActivity",
+        "restoreUserLang",
+      ]);
     });
   });
 

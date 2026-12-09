@@ -72,6 +72,90 @@ describe("XWizardReviewPage", () => {
       .mockResolvedValue(5);
   });
 
+  describe("delete mode", () => {
+    it("emits startJobs when Start Deleting is clicked", async () => {
+      const { getJobsType } = await import("../../../util");
+      vi.mocked(getJobsType).mockReturnValue("delete");
+
+      const mockModel = createMockModel({
+        xAccount: {
+          deleteTweets: true,
+          deleteRetweets: false,
+          deleteLikes: false,
+          deleteBookmarks: false,
+          unfollowEveryone: false,
+          archiveTweets: true,
+        },
+      });
+
+      wrapper = mount(XWizardReviewPage, {
+        props: {
+          model: mockModel as XViewModel,
+        },
+        global: {
+          plugins: [i18n],
+        },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const startButton = wrapper
+        .findAll("button")
+        .find((btn) => btn.text().includes("Start Deleting"));
+      expect(startButton, "Start Deleting button should render").toBeTruthy();
+
+      (startButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted("startJobs")).toBeTruthy();
+    });
+
+    it("warns when tweets would be deleted that were never archived as HTML", async () => {
+      const { getJobsType } = await import("../../../util");
+      vi.mocked(getJobsType).mockReturnValue("delete");
+
+      global.window.electron.X.getDeleteReviewStats = vi
+        .fn()
+        .mockResolvedValue({
+          tweetsToDelete: 10,
+          retweetsToDelete: 0,
+          likesToDelete: 0,
+          bookmarksToDelete: 0,
+          dmsToDelete: 0,
+        });
+      global.window.electron.X.deleteTweetsCountNotArchived = vi
+        .fn()
+        .mockResolvedValue(4);
+
+      const mockModel = createMockModel({
+        xAccount: {
+          deleteTweets: true,
+          deleteRetweets: false,
+          deleteLikes: false,
+          deleteBookmarks: false,
+          unfollowEveryone: false,
+          archiveTweets: false,
+        },
+      });
+
+      wrapper = mount(XWizardReviewPage, {
+        props: {
+          model: mockModel as XViewModel,
+        },
+        global: {
+          plugins: [i18n],
+        },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(
+        wrapper.text(),
+        "a warning about un-archived tweets should be shown",
+      ).toContain("haven't saved HTML");
+    });
+  });
+
   describe("basic rendering - save mode", () => {
     it("should render review page for save mode", async () => {
       const { getJobsType } = await import("../../../util");

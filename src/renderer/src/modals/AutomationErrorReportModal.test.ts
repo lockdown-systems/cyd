@@ -97,27 +97,6 @@ describe("AutomationErrorReportModal", () => {
     }
   });
 
-  it("should render the modal with title", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    expect(wrapper.find(".modal-title").text()).toBe("Submit an error report");
-  });
-
   it("should load error reports on mount", async () => {
     wrapper = mount(AutomationErrorReportModal, {
       global: {
@@ -140,31 +119,6 @@ describe("AutomationErrorReportModal", () => {
     await wrapper.vm.$nextTick();
 
     expect(mockGetNewErrorReports).toHaveBeenCalledWith(1);
-  });
-
-  it("should display error type when single error", async () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    await wrapper.vm.$nextTick();
-
-    const heading = wrapper.find("h5");
-    expect(heading.exists()).toBe(true);
   });
 
   it("should display error count when multiple errors", async () => {
@@ -194,54 +148,6 @@ describe("AutomationErrorReportModal", () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.text()).toContain("2 errors occured");
-  });
-
-  it("should have user description textarea", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    const textarea = wrapper.find("textarea.form-control");
-    expect(textarea.exists()).toBe(true);
-    expect(textarea.attributes("placeholder")).toBe(
-      "Describe what happened (optional)",
-    );
-  });
-
-  it("should have includeSensitiveData checkbox", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    const checkbox = wrapper.find("#includeSensitiveData");
-    expect(checkbox.exists()).toBe(true);
-    expect(checkbox.attributes("type")).toBe("checkbox");
   });
 
   it("should default includeSensitiveData to true when config is null", async () => {
@@ -300,29 +206,6 @@ describe("AutomationErrorReportModal", () => {
     expect((checkbox.element as HTMLInputElement).checked).toBe(false);
   });
 
-  it("should have toggle details link", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    const toggleLink = wrapper.find(".toggle-details");
-    expect(toggleLink.exists()).toBe(true);
-    expect(toggleLink.text()).toContain("Show information included in report");
-  });
-
   it("should toggle details when link clicked", async () => {
     wrapper = mount(AutomationErrorReportModal, {
       global: {
@@ -379,52 +262,6 @@ describe("AutomationErrorReportModal", () => {
 
     const details = wrapper.find("ul.details");
     expect(details.exists()).toBe(true);
-  });
-
-  it("should have Submit Report button", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    const submitButton = wrapper.find(".btn-primary");
-    expect(submitButton.exists()).toBe(true);
-    expect(submitButton.text()).toContain("Submit Report");
-  });
-
-  it("should have Don't Submit Report button", () => {
-    wrapper = mount(AutomationErrorReportModal, {
-      global: {
-        plugins: [i18n],
-        provide: {
-          apiClient: ref({
-            ping: mockPing,
-            postAutomationErrorReport: mockPostAutomationErrorReport,
-          }),
-        },
-        config: {
-          globalProperties: {
-            emitter: mockEmitter,
-          } as Record<string, unknown>,
-        },
-      },
-    });
-
-    const dontSubmitButton = wrapper.find(".btn-outline-danger");
-    expect(dontSubmitButton.exists()).toBe(true);
-    expect(dontSubmitButton.text()).toContain("Don't Submit Report");
   });
 
   it("should emit hide when Don't Submit Report clicked", async () => {
@@ -595,7 +432,9 @@ describe("AutomationErrorReportModal", () => {
     expect(mockEmit).toHaveBeenCalledWith("automation-error-1-resume");
   });
 
-  it("should have close button", () => {
+  it("strips account data and screenshot from the payload when includeSensitiveData is false", async () => {
+    mockGetConfig.mockResolvedValue("false");
+
     wrapper = mount(AutomationErrorReportModal, {
       global: {
         plugins: [i18n],
@@ -613,11 +452,30 @@ describe("AutomationErrorReportModal", () => {
       },
     });
 
-    const closeButton = wrapper.find(".btn-close");
-    expect(closeButton.exists()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await wrapper.vm.$nextTick();
+
+    const submitButton = wrapper.find(".btn-primary");
+    const clickEvent = document.createEvent("MouseEvents");
+    clickEvent.initEvent("click", true, true);
+    submitButton.element.dispatchEvent(clickEvent);
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await wrapper.vm.$nextTick();
+
+    expect(mockPostAutomationErrorReport).toHaveBeenCalledTimes(1);
+    const payload = mockPostAutomationErrorReport.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("account_username");
+    expect(payload).not.toHaveProperty("screenshot_data_uri");
+    expect(payload).not.toHaveProperty("sensitive_context_data");
+    // Non-sensitive fields still go through
+    expect(payload.error_report_type).toBe("X_manualBugReport");
+    expect(payload.app_version).toBe("1.1.21");
   });
 
-  it("should have correct modal structure", () => {
+  it("includes account data and screenshot by default when consent is enabled", async () => {
+    mockGetConfig.mockResolvedValue(null); // defaults to consent = true
+
     wrapper = mount(AutomationErrorReportModal, {
       global: {
         plugins: [i18n],
@@ -635,11 +493,21 @@ describe("AutomationErrorReportModal", () => {
       },
     });
 
-    expect(wrapper.find(".modal").exists()).toBe(true);
-    expect(wrapper.find(".modal-dialog").exists()).toBe(true);
-    expect(wrapper.find(".modal-content").exists()).toBe(true);
-    expect(wrapper.find(".modal-header").exists()).toBe(true);
-    expect(wrapper.find(".modal-body").exists()).toBe(true);
-    expect(wrapper.find(".modal-footer").exists()).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await wrapper.vm.$nextTick();
+
+    const submitButton = wrapper.find(".btn-primary");
+    const clickEvent = document.createEvent("MouseEvents");
+    clickEvent.initEvent("click", true, true);
+    submitButton.element.dispatchEvent(clickEvent);
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await wrapper.vm.$nextTick();
+
+    expect(mockPostAutomationErrorReport).toHaveBeenCalledTimes(1);
+    const payload = mockPostAutomationErrorReport.mock.calls[0][0];
+    expect(payload.account_username).toBe("testuser");
+    expect(payload.screenshot_data_uri).toBe("data:image/png;base64,test");
+    expect(payload.sensitive_context_data).toEqual({ context: "test" });
   });
 });

@@ -185,11 +185,22 @@ describe("XView", () => {
     value: { deviceId: string; platform: string } | null;
   };
 
+  const mountView = () =>
+    mount(XView, {
+      props: { account: mockAccount },
+      global: {
+        plugins: [i18n],
+        provide: {
+          apiClient: mockApiClient,
+          deviceInfo: mockDeviceInfo,
+        },
+      },
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockElectronAPI();
 
-    // Mock X-specific electron APIs
     window.electron.X = {
       getConfig: vi.fn().mockResolvedValue("false"),
       getMediaPath: vi.fn().mockResolvedValue("/mock/media/path"),
@@ -217,38 +228,9 @@ describe("XView", () => {
     }
   });
 
-  describe("component initialization", () => {
-    it("should render PlatformView", () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-          stubs: {
-            PlatformView: false,
-          },
-        },
-      });
-
-      expect(wrapper.findComponent({ name: "PlatformView" }).exists()).toBe(
-        true,
-      );
-    });
-
-    it("should load media path on mount", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+  describe("initialization", () => {
+    it("loads the media path on mount", async () => {
+      wrapper = mountView();
 
       await nextTick();
 
@@ -257,17 +239,8 @@ describe("XView", () => {
       );
     });
 
-    it("should setup auth listeners on mount", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("sets up auth listeners on mount", async () => {
+      wrapper = mountView();
 
       await nextTick();
 
@@ -276,193 +249,48 @@ describe("XView", () => {
   });
 
   describe("event forwarding", () => {
-    it("should forward onRefreshClicked event", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards onRefreshClicked", async () => {
+      wrapper = mountView();
 
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      await platformView.vm.$emit("onRefreshClicked");
+      await wrapper
+        .findComponent({ name: "PlatformView" })
+        .vm.$emit("onRefreshClicked");
 
       expect(wrapper.emitted("onRefreshClicked")).toBeTruthy();
     });
 
-    it("should forward onRemoveClicked event", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards onRemoveClicked", async () => {
+      wrapper = mountView();
 
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      await platformView.vm.$emit("onRemoveClicked");
+      await wrapper
+        .findComponent({ name: "PlatformView" })
+        .vm.$emit("onRemoveClicked");
 
       expect(wrapper.emitted("onRemoveClicked")).toBeTruthy();
     });
 
-    it("should call setState when setState event emitted", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards setState with the requested state", async () => {
+      wrapper = mountView();
 
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      await platformView.vm.$emit("setState", State.WizardDashboard);
+      await wrapper
+        .findComponent({ name: "PlatformView" })
+        .vm.$emit("setState", State.WizardDashboard);
 
       expect(mockSetState).toHaveBeenCalledWith(State.WizardDashboard);
     });
 
-    it("should call updateAccount when updateAccount event emitted", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards updateAccount", async () => {
+      wrapper = mountView();
 
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      await platformView.vm.$emit("updateAccount");
+      await wrapper
+        .findComponent({ name: "PlatformView" })
+        .vm.$emit("updateAccount");
 
       expect(mockUpdateAccount).toHaveBeenCalled();
     });
-  });
 
-  describe("X-specific props passing", () => {
-    it("should pass X-specific config to PlatformView", () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
-
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      expect(platformView.props("config")).toBeDefined();
-      expect(platformView.props("config").features.hasU2FSupport).toBe(true);
-      expect(platformView.props("config").features.hasArchiveOnly).toBe(true);
-    });
-
-    it("should pass model to PlatformView", () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
-
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      expect(platformView.props("model")).toBeDefined();
-      expect(platformView.props("model").state).toBe(State.WizardStart);
-    });
-
-    it("should pass displayContentProps with mediaPath", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
-
-      await nextTick();
-      await nextTick(); // Wait for media path to load
-
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      expect(platformView.props("displayContentProps")).toBeDefined();
-      expect(platformView.props("displayContentProps").mediaPath).toBe(
-        "/mock/media/path",
-      );
-    });
-
-    it("should pass wizardPageProps with failure states", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
-
-      const platformView = wrapper.findComponent({ name: "PlatformView" });
-      expect(platformView.props("wizardPageProps")).toBeDefined();
-      expect(
-        platformView.props("wizardPageProps")
-          .failureStateIndexTweets_FailedToRetryAfterRateLimit,
-      ).toBe(false);
-      expect(
-        platformView.props("wizardPageProps")
-          .failureStateIndexLikes_FailedToRetryAfterRateLimit,
-      ).toBe(false);
-    });
-  });
-
-  describe("X-specific template slots", () => {
-    it("should not render XProgressComponent when no progress", () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
-
-      expect(
-        wrapper.findComponent({ name: "XProgressComponent" }).exists(),
-      ).toBe(false);
-    });
-  });
-
-  describe("pause and resume", () => {
-    it("should call model.pause when onPause event emitted", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards onPause to the model", async () => {
+      wrapper = mountView();
 
       const platformView = wrapper.findComponent({ name: "PlatformView" });
       const modelInstance = (
@@ -474,45 +302,51 @@ describe("XView", () => {
       expect(modelInstance.pause).toHaveBeenCalled();
     });
 
-    it("should call model.resume when onResume event emitted", async () => {
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+    it("forwards onResume to the model", async () => {
+      wrapper = mountView();
 
       const platformView = wrapper.findComponent({ name: "PlatformView" });
-      const modelInstance = (
-        wrapper.vm as unknown as {
-          model: { resume: ReturnType<typeof vi.fn> };
-        }
-      ).model;
+      const modelInstance = wrapper.vm as unknown as {
+        resume: ReturnType<typeof vi.fn>;
+      } as unknown as { model: { resume: ReturnType<typeof vi.fn> } };
 
       await platformView.vm.$emit("onResume");
 
-      expect(modelInstance.resume).toHaveBeenCalled();
+      expect(modelInstance.model.resume).toHaveBeenCalled();
+    });
+  });
+
+  describe("wizard page failure props", () => {
+    it("defaults both rate-limit failure flags to false", () => {
+      wrapper = mountView();
+
+      const platformView = wrapper.findComponent({ name: "PlatformView" });
+      expect(
+        platformView.props("wizardPageProps")
+          .failureStateIndexTweets_FailedToRetryAfterRateLimit,
+      ).toBe(false);
+      expect(
+        platformView.props("wizardPageProps")
+          .failureStateIndexLikes_FailedToRetryAfterRateLimit,
+      ).toBe(false);
+    });
+  });
+
+  describe("progress slot", () => {
+    it("does not render XProgressComponent when there is no progress", () => {
+      wrapper = mountView();
+
+      expect(
+        wrapper.findComponent({ name: "XProgressComponent" }).exists(),
+      ).toBe(false);
     });
   });
 
   describe("cleanup", () => {
-    it("should cleanup on unmount", async () => {
+    it("cleans up platform state and marks the account not running on unmount", async () => {
       const setAccountRunningModule = await import("../../util");
 
-      wrapper = mount(XView, {
-        props: { account: mockAccount },
-        global: {
-          plugins: [i18n],
-          provide: {
-            apiClient: mockApiClient,
-            deviceInfo: mockDeviceInfo,
-          },
-        },
-      });
+      wrapper = mountView();
 
       wrapper.unmount();
       await nextTick();

@@ -112,6 +112,31 @@ describe("helpers_shared.ts", () => {
       expect(vm.waitForRateLimit).toHaveBeenCalled();
     });
 
+    it("should not let 429s exhaust the retry budget (tries are reset after a rate limit)", async () => {
+      // 429, 429, 429, then success. Without the `tries = 0` reset inside the
+      // rate-limit branch, three 429s would exhaust the loop and return
+      // success: false on the third call.
+      const mockDeleteFn = vi
+        .fn()
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
+      vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);
+      mockElectron.X.isRateLimited.mockResolvedValue({
+        isRateLimited: true,
+        rateLimitReset: Date.now() + 1000,
+      });
+
+      const result = await DeleteHelpers.deleteContentRetryLoop(
+        vm,
+        mockDeleteFn,
+      );
+
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
+      expect(mockDeleteFn).toHaveBeenCalledTimes(4);
+    });
+
     it("should wait out a pending rate limit before sending the delete", async () => {
       const mockDeleteFn = vi
         .fn()

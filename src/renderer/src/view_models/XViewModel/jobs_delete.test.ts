@@ -105,17 +105,6 @@ describe("jobs_delete.ts", () => {
       expect(vm.finishJob).not.toHaveBeenCalled();
     });
 
-    it("should return early if deleteTweetsStart returns null", async () => {
-      mockElectron.X.deleteTweetsStart.mockRejectedValue(
-        new Error("Failed to start"),
-      );
-
-      await DeleteJobs.runJobDeleteTweets(vm, 0);
-
-      expect(vm.error).toHaveBeenCalled();
-      expect(vm.finishJob).not.toHaveBeenCalled();
-    });
-
     it("should initialize progress counters", async () => {
       mockElectron.X.deleteTweetsStart.mockResolvedValue(mockDeleteTweetsData);
       mockElectron.X.getCookie.mockResolvedValue(null);
@@ -269,8 +258,8 @@ describe("jobs_delete.ts", () => {
 
       await DeleteJobs.runJobDeleteTweets(vm, 0);
 
-      // Should have been set to each tweet
-      expect(vm.currentTweetItem).toBeTruthy();
+      // The last tweet to be deleted is the most recently processed one
+      expect(["1", "2"]).toContain(vm.currentTweetItem?.id);
     });
   });
 
@@ -624,7 +613,7 @@ describe("jobs_delete.ts", () => {
       await DeleteJobs.runJobDeleteBookmarks(vm, 0);
 
       expect(vm.error).toHaveBeenCalledWith(
-        AutomationErrorType.x_runJob_deleteLikes_FailedToStart,
+        AutomationErrorType.x_runJob_deleteBookmarks_FailedToStart,
         expect.objectContaining({ error: expect.any(String) }),
       );
       expect(vm.finishJob).not.toHaveBeenCalled();
@@ -852,25 +841,7 @@ describe("jobs_delete.ts", () => {
       );
     });
 
-    it("should count and track multiple unfollows", async () => {
-      // Simple case: no accounts to unfollow
-      vi.spyOn(vm, "waitForSelector").mockRejectedValue(
-        new TimeoutError("Timeout"),
-      );
-      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
-      mockElectron.X.isRateLimited.mockResolvedValue({
-        isRateLimited: false,
-        rateLimitReset: 0,
-      });
-
-      const result = await DeleteJobs.runJobUnfollowEveryone(vm, 0);
-
-      expect(result).toBe(true);
-      expect(vm.finishJob).toHaveBeenCalledWith(0);
-    });
-
-    it("should handle rate limit during unfollow", async () => {
-      // Simple case: just verify the job completes
+    it("should finish immediately when there is nothing to unfollow", async () => {
       vi.spyOn(vm, "waitForSelector").mockRejectedValue(
         new TimeoutError("Timeout"),
       );

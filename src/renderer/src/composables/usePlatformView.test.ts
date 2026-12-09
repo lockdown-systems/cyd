@@ -905,4 +905,139 @@ describe("usePlatformView", () => {
       wrapper.unmount();
     });
   });
+
+  describe("state loop", () => {
+    it("runs the model until a Display state, then stops and marks the account not running", async () => {
+      vi.useFakeTimers();
+      try {
+        const account = createMockAccount();
+        const model = ref(createMockViewModel());
+        let calls = 0;
+        model.value.run = vi.fn().mockImplementation(async () => {
+          calls++;
+          model.value.state = calls === 1 ? "Working" : "WizardFinishedDisplay";
+        });
+
+        const TestComponent = createTestComponent(account, model);
+        const wrapper = mount(TestComponent, {
+          global: {
+            provide: {
+              apiClient: ref(apiClient),
+              deviceInfo: ref({ valid: true }),
+            },
+            config: {
+              globalProperties: {
+                emitter,
+              },
+            },
+          },
+        });
+
+        const { platformView } = wrapper.vm as {
+          platformView: ReturnType<typeof usePlatformView>;
+        };
+
+        const run = platformView.startStateLoop();
+        await vi.runAllTimersAsync();
+        await run;
+
+        expect(model.value.run).toHaveBeenCalledTimes(2);
+        expect(window.electron.startPowerSaveBlocker).toHaveBeenCalledWith(
+          account.id,
+        );
+        expect(window.electron.stopPowerSaveBlocker).toHaveBeenCalledWith(
+          account.id,
+          expect.anything(),
+        );
+
+        wrapper.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("platform event handlers", () => {
+    it("registers handlers on the emitter and unregisters them on cleanup", async () => {
+      const TestComponent = createTestComponent();
+      const wrapper = mount(TestComponent, {
+        global: {
+          provide: {
+            apiClient: ref(apiClient),
+            deviceInfo: ref({ valid: true }),
+          },
+          config: {
+            globalProperties: {
+              emitter,
+            },
+          },
+        },
+      });
+
+      const { platformView } = wrapper.vm as {
+        platformView: ReturnType<typeof usePlatformView>;
+      };
+
+      const handler = vi.fn();
+      platformView.setupPlatformEventHandlers({ "my-test-event": handler });
+
+      emitter.emit("my-test-event");
+      expect(handler).toHaveBeenCalledTimes(1);
+
+      await platformView.cleanup();
+      emitter.emit("my-test-event");
+      expect(handler).toHaveBeenCalledTimes(1);
+
+      wrapper.unmount();
+    });
+
+    it("creates automation handlers bound to this account's id", () => {
+      const account = createMockAccount();
+      const model = ref(createMockViewModel());
+      const onRetry = vi.fn().mockResolvedValue(undefined);
+      const onRefresh = vi.fn();
+      const TestComponent = createTestComponent(account, model);
+
+      const wrapper = mount(TestComponent, {
+        global: {
+          provide: {
+            apiClient: ref(apiClient),
+            deviceInfo: ref({ valid: true }),
+          },
+          config: {
+            globalProperties: {
+              emitter,
+            },
+          },
+        },
+      });
+
+      const { platformView } = wrapper.vm as {
+        platformView: ReturnType<typeof usePlatformView>;
+      };
+
+      const handlers = platformView.createAutomationHandlers(
+        onRefresh,
+        onRetry,
+      ) as Record<string, () => unknown>;
+
+      expect(Object.keys(handlers)).toEqual(
+        expect.arrayContaining([
+          `cancel-automation-${account.id}`,
+          `automation-error-${account.id}-cancel`,
+          `automation-error-${account.id}-resume`,
+          `automation-error-${account.id}-retry`,
+        ]),
+      );
+
+      handlers[`cancel-automation-${account.id}`]();
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+
+      return handlers[`automation-error-${account.id}-retry`]().then(() => {
+        expect(onRetry).toHaveBeenCalledTimes(1);
+        expect(onRefresh).toHaveBeenCalledTimes(1); // not called again
+        wrapper.unmount();
+      });
+    });
+  });
 });

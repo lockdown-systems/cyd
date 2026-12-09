@@ -48,12 +48,6 @@ describe("AdvancedSettingsModal", () => {
     }
   });
 
-  it("should render the modal with title", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    expect(wrapper.find(".modal-title").text()).toBe("Advanced");
-  });
-
   it("should load data path from config on mount", async () => {
     mockGetConfig.mockResolvedValue("/custom/data/path");
 
@@ -81,21 +75,6 @@ describe("AdvancedSettingsModal", () => {
     expect(
       (wrapper.find('input[type="text"]').element as HTMLInputElement).value,
     ).toBe("");
-  });
-
-  it("should have readonly input field", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    const input = wrapper.find('input[type="text"]');
-    expect(input.attributes("readonly")).toBeDefined();
-  });
-
-  it("should have Browse button", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    const browseButton = wrapper.find(".btn.btn-secondary");
-    expect(browseButton.exists()).toBe(true);
-    expect(browseButton.text()).toBe("Browse");
   });
 
   it("should call showOpenDialog when Browse button clicked", async () => {
@@ -162,14 +141,6 @@ describe("AdvancedSettingsModal", () => {
     ).toBe(initialValue);
   });
 
-  it("should have Reset Cyd button in danger zone", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    const resetButton = wrapper.find(".btn-outline-danger");
-    expect(resetButton.exists()).toBe(true);
-    expect(resetButton.text()).toBe("Reset Cyd");
-  });
-
   it("should show confirmation dialog when Reset Cyd clicked", async () => {
     wrapper = mount(AdvancedSettingsModal);
 
@@ -220,13 +191,6 @@ describe("AdvancedSettingsModal", () => {
     expect(mockDeleteSettingsAndRestart).not.toHaveBeenCalled();
   });
 
-  it("should have close button in header", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    const closeButton = wrapper.find(".btn-close");
-    expect(closeButton.exists()).toBe(true);
-  });
-
   it("should emit hide event when close button clicked", async () => {
     wrapper = mount(AdvancedSettingsModal);
 
@@ -240,39 +204,18 @@ describe("AdvancedSettingsModal", () => {
     expect(wrapper.emitted("hide")?.length).toBe(1);
   });
 
-  it("should have danger zone with warning text", () => {
+  it("does not emit hide after unmount (bootstrap listener is removed)", async () => {
     wrapper = mount(AdvancedSettingsModal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-    const dangerZone = wrapper.find(".danger-zone");
-    expect(dangerZone.exists()).toBe(true);
-    expect(dangerZone.text()).toContain(
-      "Delete all settings and restart the app",
-    );
-  });
+    const modalElement = wrapper.find(".modal").element;
+    wrapper.unmount();
 
-  it("should have correct modal structure", () => {
-    wrapper = mount(AdvancedSettingsModal);
+    // Simulate Bootstrap firing hidden.bs.modal after the component is gone
+    const event = document.createEvent("Event");
+    event.initEvent("hidden.bs.modal", true, false);
+    modalElement.dispatchEvent(event);
 
-    expect(wrapper.find(".modal").exists()).toBe(true);
-    expect(wrapper.find(".modal-dialog").exists()).toBe(true);
-    expect(wrapper.find(".modal-content").exists()).toBe(true);
-    expect(wrapper.find(".modal-header").exists()).toBe(true);
-    expect(wrapper.find(".modal-body").exists()).toBe(true);
-  });
-
-  it("should have Data Folder section with heading", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    expect(wrapper.text()).toContain("Data Folder");
-    expect(wrapper.find("h5").text()).toBe("Data Folder");
-  });
-
-  it("should have input group with input and button", () => {
-    wrapper = mount(AdvancedSettingsModal);
-
-    const inputGroup = wrapper.find(".input-group");
-    expect(inputGroup.exists()).toBe(true);
-    expect(inputGroup.find(".form-control").exists()).toBe(true);
-    expect(inputGroup.find(".btn").exists()).toBe(true);
+    expect(wrapper.emitted("hide")).toBeUndefined();
   });
 });

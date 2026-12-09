@@ -10,6 +10,10 @@ const hide = () => {
 const advancedSettingsModal = ref<HTMLElement | null>(null);
 let modalInstance: Modal | null = null;
 
+const onHiddenBsModal = () => {
+  hide();
+};
+
 const dataPath = ref("");
 
 const browseClicked = async () => {
@@ -48,15 +52,16 @@ onMounted(async () => {
     modalInstance.show();
 
     // The 'hidden.bs.modal' event is triggered when when the user clicks outside the modal
-    modalElement.addEventListener("hidden.bs.modal", () => {
-      hide();
-    });
+    modalElement.addEventListener("hidden.bs.modal", onHiddenBsModal);
   }
 });
 
 onUnmounted(() => {
   if (advancedSettingsModal.value && modalInstance) {
-    advancedSettingsModal.value.removeEventListener("hidden.bs.modal", hide);
+    advancedSettingsModal.value.removeEventListener(
+      "hidden.bs.modal",
+      onHiddenBsModal,
+    );
   }
 });
 </script>

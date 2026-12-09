@@ -212,12 +212,11 @@ describe("XWizardCheckPremium", () => {
         .findAll("button")
         .find((btn) => btn.text().includes("I've Upgraded"));
 
-      if (upgradeButton) {
-        (upgradeButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
+      expect(upgradeButton, "I've Upgraded button should render").toBeTruthy();
+      (upgradeButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
 
-        expect(wrapper.emitted("updateUserPremium")).toBeTruthy();
-      }
+      expect(wrapper.emitted("updateUserPremium")).toBeTruthy();
     });
 
     it("should emit setState with WizardReview when Back clicked in delete mode", async () => {
@@ -248,13 +247,11 @@ describe("XWizardCheckPremium", () => {
         .findAll("button")
         .find((btn) => btn.text().includes("Back"));
 
-      if (backButton) {
-        (backButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
+      expect(backButton, "Back button should render").toBeTruthy();
+      (backButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
 
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([State.WizardReview]);
-      }
+      expect(wrapper.emitted("setState")).toEqual([[State.WizardReview]]);
     });
   });
 

@@ -105,9 +105,11 @@ export async function importXArchive(
         };
       }
 
-      // Loop through the tweets and add them to the database
+      // Loop through the tweets and add them to the database.
+      // Awaited sequentially: callers expect the import to be complete when
+      // the promise resolves.
       try {
-        tweetsData.forEach(async (tweetContainer) => {
+        for (const tweetContainer of tweetsData) {
           let tweet: XArchiveTweet;
           if (isXArchiveTweetContainer(tweetContainer)) {
             tweet = tweetContainer.tweet;
@@ -153,7 +155,7 @@ export async function importXArchive(
             ],
           );
           importCount++;
-        });
+        }
       } catch (e) {
         return {
           status: "error",

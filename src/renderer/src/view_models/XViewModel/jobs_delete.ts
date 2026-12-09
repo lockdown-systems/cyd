@@ -314,7 +314,7 @@ export async function runJobDeleteBookmarks(
   const tweetsToDelete = await deleteTweetsLoadList(
     vm,
     window.electron.X.deleteBookmarksStart,
-    AutomationErrorType.x_runJob_deleteLikes_FailedToStart,
+    AutomationErrorType.x_runJob_deleteBookmarks_FailedToStart,
   );
 
   if (!tweetsToDelete) {

@@ -11,3 +11,7 @@ Triage uses the five default canonical labels. See `docs/agents/triage-labels.md
 ### Domain docs
 
 Domain documentation uses the single-context layout. See `docs/agents/domain.md`.
+
+### Testing
+
+Testing rules and the review rubric. See `docs/agents/testing.md`.
