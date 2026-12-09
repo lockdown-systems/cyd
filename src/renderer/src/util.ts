@@ -204,7 +204,10 @@ export const clearJobsType = (accountID: number): void => {
 // Format an error to include the message and stack trace. When the error
 // carries structured diagnostics (a packaged IPC exception or a
 // DiagnosticError), they are appended as JSON so reports built with
-// formatError alone still see them.
+// formatError alone still see them. The error's `sensitive` payload is
+// deliberately NOT included: report text is always submitted, and the
+// sensitive bucket must only reach sensitiveContextData (via
+// formatErrorDetails + BaseViewModel.error).
 export const formatError = (error: Error): string => {
   const details = formatErrorDetails(error);
   const lines = [details.message];
@@ -225,6 +228,8 @@ export interface ErrorDetails {
   message: string;
   stack?: string;
   diagnostics?: Record<string, unknown>;
+  /** Private bucket (full URLs/paths): for sensitiveContextData only. */
+  sensitive?: Record<string, unknown>;
 }
 
 export const formatErrorDetails = (error: unknown): ErrorDetails => {
@@ -235,6 +240,7 @@ export const formatErrorDetails = (error: unknown): ErrorDetails => {
       message: packaged.message,
       stack: packaged.stack ?? err.stack,
       ...(packaged.diagnostics ? { diagnostics: packaged.diagnostics } : {}),
+      ...(packaged.sensitive ? { sensitive: packaged.sensitive } : {}),
     };
   }
   return { message: err.message, stack: err.stack };

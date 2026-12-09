@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { BrowserViewModel } from "./BrowserViewModel";
 import { TimeoutError, URLChangedError } from "./automation_failures";
 import { AutomationErrorType } from "../automation_errors";
+import { formatError } from "../util";
+import {
+  DiagnosticError,
+  serializeDiagnosticError,
+} from "../../../shared/diagnostics";
 import {
   createMockAccount,
   createMockWebview,
@@ -554,6 +559,57 @@ describe("BrowserViewModel", () => {
           (entry: { kind: string }) => entry.kind === "console-error",
         ),
       ).toBe(true);
+    });
+
+    it("merges the caught error's sensitive payload into sensitiveContextData only", async () => {
+      const vm = createMockBrowserViewModel();
+      const packaged = serializeDiagnosticError(
+        new DiagnosticError("write failed", { stage: "write-html" }),
+        undefined,
+        { targetPath: "/Users/alice/Cyd/archive.js" },
+      );
+      const error = new Error(
+        `Error invoking remote method 'archive:savePage': ${packaged}`,
+      );
+
+      await vm.error(
+        AutomationErrorType.x_unknownError,
+        { error: formatError(error) },
+        null,
+        true,
+        error,
+      );
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      // The full path reached the sensitive bucket...
+      expect(report.sensitiveContext.targetPath).toBe(
+        "/Users/alice/Cyd/archive.js",
+      );
+      // ...and never the report data, which is always submitted.
+      expect(JSON.stringify(report.errorReport)).not.toContain("/Users/alice");
+      // The shareable diagnostics still ride the report text.
+      expect(JSON.stringify(report.errorReport)).toContain("write-html");
+    });
+
+    it("produces a normal report when the error carries no sensitive payload", async () => {
+      const vm = createMockBrowserViewModel();
+
+      await vm.error(
+        AutomationErrorType.x_unknownError,
+        { error: formatError(new Error("plain failure")) },
+        null,
+        true,
+        new Error("plain failure"),
+      );
+
+      const report = lastErrorReport(
+        vi.mocked(window.electron.database.createErrorReport),
+      );
+      expect(report.sensitiveContext).not.toHaveProperty("targetPath");
+      expect(report.sensitiveContext).not.toHaveProperty("rawUrl");
+      expect(report.errorReport.error).toContain("plain failure");
     });
   });
 

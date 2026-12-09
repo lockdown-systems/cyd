@@ -80,14 +80,23 @@ export const defineIPCArchive = () => {
         ) as NodeJS.ErrnoException;
         log.error(`archive:savePage failed at stage ${stage}:`, err);
         throw new Error(
-          packageExceptionForReport(err, {
-            stage,
-            code: err.code ?? null,
-            errno: typeof err.errno === "number" ? err.errno : null,
-            syscall: typeof err.syscall === "string" ? err.syscall : null,
-            basename: path.basename(basename ?? ""),
-            ...surfaceDiagnostics(),
-          }),
+          packageExceptionForReport(
+            err,
+            {
+              stage,
+              code: err.code ?? null,
+              errno: typeof err.errno === "number" ? err.errno : null,
+              syscall: typeof err.syscall === "string" ? err.syscall : null,
+              basename: path.basename(basename ?? ""),
+              ...surfaceDiagnostics(),
+            },
+            {
+              // Full paths are diagnostics too, but private ones: they ride
+              // the sensitive payload and only reach the report's
+              // sensitiveContextData.
+              outputPath: outputPath ?? null,
+            },
+          ),
         );
       };
 

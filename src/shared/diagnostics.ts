@@ -8,9 +8,16 @@
  * dependencies so it can be imported from either process.
  *
  * The rules everywhere here:
- * - Diagnostics are keys, codes and counts — never user content. URLs are
- *   scrubbed of credentials and query values, bodies contribute their keys
- *   only, and strings are capped and stripped of control characters.
+ * - Reports have two buckets with different privacy contracts:
+ *   - `diagnostics` is the shareable bucket: keys, codes and counts — never
+ *     user content. URLs contribute their scheme and host at most, bodies
+ *     contribute their keys only, and strings are capped and stripped of
+ *     control characters. This is the bucket formatError appends to report
+ *     text, so nothing here can be kept out of a submitted report.
+ *   - `sensitive` is the private bucket: full URLs and full paths ride here.
+ *     It only ever reaches a report's sensitiveContextData, which is
+ *     submitted only when the user checks "include sensitive data". Nothing
+ *     in this bucket may flow into error text or logs.
  * - Diagnostics must never break the flow they describe: every helper is
  *   total and falls back to a safe value instead of throwing.
  */
@@ -18,11 +25,25 @@
 /** An error carrying structured diagnostics for the next report. */
 export class DiagnosticError extends Error {
   diagnostics: Record<string, unknown>;
+  /**
+   * The private bucket: full URLs and full paths. Survives the IPC
+   * boundary like `diagnostics` does, but must only ever be merged into a
+   * report's sensitiveContextData — never into error text, logs, or the
+   * shareable diagnostics.
+   */
+  sensitive?: Record<string, unknown>;
 
-  constructor(message: string, diagnostics: Record<string, unknown>) {
+  constructor(
+    message: string,
+    diagnostics: Record<string, unknown>,
+    sensitive?: Record<string, unknown>,
+  ) {
     super(message);
     this.name = "DiagnosticError";
     this.diagnostics = diagnostics;
+    if (sensitive !== undefined) {
+      this.sensitive = sensitive;
+    }
     Object.setPrototypeOf(this, DiagnosticError.prototype);
   }
 }
@@ -32,6 +53,17 @@ export interface PackagedException {
   name?: string;
   stack?: string;
   diagnostics?: Record<string, unknown>;
+  sensitive?: Record<string, unknown>;
+}
+
+/**
+ * Coerce anything thrown into an Error. Diagnostics code handles values
+ * from IPC, webviews and DOM events, which are not always errors.
+ */
+export function normalizeError(error: unknown): Error {
+  return error instanceof Error
+    ? error
+    : new Error(String(error ?? "Unknown error"));
 }
 
 const MAX_DIAGNOSTIC_STRING = 300;
@@ -42,6 +74,21 @@ const MAX_KEY_LENGTH = 80;
 export function sanitizeDiagnosticString(
   value: string,
   maxLength: number = MAX_DIAGNOSTIC_STRING,
+): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, maxLength);
+}
+
+const MAX_SENSITIVE_STRING = 2000;
+
+/**
+ * A string for the sensitive bucket: control characters stripped and a
+ * generous cap, but the content is deliberately left intact — this is the
+ * one bucket allowed to carry full URLs and paths.
+ */
+export function sanitizeSensitiveString(
+  value: string,
+  maxLength: number = MAX_SENSITIVE_STRING,
 ): string {
   // eslint-disable-next-line no-control-regex
   return value.replace(/[\u0000-\u001F\u007F]/g, "").slice(0, maxLength);
@@ -72,8 +119,13 @@ export function scrubUrlForReport(
   options: { dropQuery?: boolean } = {},
 ): string {
   const input = String(raw ?? "");
-  // Strip userinfo (scheme://user:pass@host) before anything else.
+  // Strip userinfo before anything else — both the scheme://user:pass@host
+  // form and the scheme-less user[:pass]@host form, which is how malformed
+  // strings often carry credentials.
   let scrubbed = input.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(scrubbed)) {
+    scrubbed = scrubbed.replace(/^[^/?#\s]*@/, "");
+  }
   if (options.dropQuery) {
     const q = scrubbed.indexOf("?");
     if (q !== -1) {
@@ -83,6 +135,12 @@ export function scrubUrlForReport(
     // Redact query values: keep the parameter names, drop the values
     // entirely, including values that contain spaces.
     scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#]*/g, "$1=<redacted>");
+    // Redact parameters with no "=" at all (e.g. ?SECRETTOKEN): they are
+    // values without names, and values never survive.
+    scrubbed = scrubbed.replace(
+      /([?&])[^\s?&=]+(?=[&#]|$)/g,
+      "$1<redacted>",
+    );
   }
   // Drop the fragment entirely; it routinely carries tokens.
   const hashIndex = scrubbed.indexOf("#");
@@ -90,6 +148,28 @@ export function scrubUrlForReport(
     scrubbed = `${scrubbed.slice(0, hashIndex)}#<redacted>`;
   }
   return sanitizeDiagnosticString(scrubbed);
+}
+
+/**
+ * The shareable identity of a URL that may not parse: scheme and host, at
+ * most. This is the only part of a failed URL that may enter the
+ * diagnostics bucket; the full string belongs in the sensitive bucket.
+ * Returns null when not even a scheme and host can be extracted.
+ */
+export function urlHostForReport(raw: string): string | null {
+  const input = String(raw ?? "");
+  try {
+    const url = new URL(input);
+    return sanitizeDiagnosticString(`${url.protocol}//${url.hostname}`);
+  } catch {
+    const match = /^([a-z][a-z0-9+.-]*:\/\/)(?:[^@/?#\s]+@)?([^/?#\s]+)/i.exec(
+      input,
+    );
+    if (!match) {
+      return null;
+    }
+    return sanitizeDiagnosticString(`${match[1]}${match[2]}`);
+  }
 }
 
 function diagnosticsOf(error: unknown): Record<string, unknown> | undefined {
@@ -108,22 +188,42 @@ function diagnosticsOf(error: unknown): Record<string, unknown> | undefined {
   return undefined;
 }
 
+function sensitiveOf(error: unknown): Record<string, unknown> | undefined {
+  if (error instanceof DiagnosticError) {
+    return error.sensitive;
+  }
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "sensitive" in error &&
+    typeof (error as { sensitive?: unknown }).sensitive === "object" &&
+    (error as { sensitive?: unknown }).sensitive !== null
+  ) {
+    return (error as { sensitive: Record<string, unknown> }).sensitive;
+  }
+  return undefined;
+}
+
 /**
  * Serialize an error for the IPC boundary. The renderer reconstructs it with
  * parsePackagedException. `extra` is merged over any diagnostics the error
- * carries itself.
+ * carries itself; `sensitive` likewise merges over the error's own private
+ * payload, and travels in its own field so nothing downstream can mistake
+ * it for shareable diagnostics.
  */
 export function serializeDiagnosticError(
   error: unknown,
   extra?: Record<string, unknown>,
+  sensitive?: Record<string, unknown>,
 ): string {
-  const err =
-    error instanceof Error
-      ? error
-      : new Error(String(error ?? "Unknown error"));
+  const err = normalizeError(error);
   const diagnostics: Record<string, unknown> = {
     ...(diagnosticsOf(err) ?? {}),
     ...(extra ?? {}),
+  };
+  const sensitivePayload: Record<string, unknown> = {
+    ...(sensitiveOf(err) ?? {}),
+    ...(sensitive ?? {}),
   };
   const payload: PackagedException = {
     message: err.message,
@@ -132,6 +232,9 @@ export function serializeDiagnosticError(
   };
   if (Object.keys(diagnostics).length > 0) {
     payload.diagnostics = diagnostics;
+  }
+  if (Object.keys(sensitivePayload).length > 0) {
+    payload.sensitive = sensitivePayload;
   }
   return JSON.stringify(payload);
 }
@@ -193,6 +296,13 @@ export function parsePackagedException(
       !Array.isArray(parsedObj.diagnostics)
     ) {
       result.diagnostics = parsedObj.diagnostics as Record<string, unknown>;
+    }
+    if (
+      parsedObj.sensitive !== null &&
+      typeof parsedObj.sensitive === "object" &&
+      !Array.isArray(parsedObj.sensitive)
+    ) {
+      result.sensitive = parsedObj.sensitive as Record<string, unknown>;
     }
     return result;
   } catch {

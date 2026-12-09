@@ -1,7 +1,7 @@
 import type { Emitter, EventType } from "mitt";
 import type { Account } from "../../../shared_types";
 import { AutomationErrorType } from "../automation_errors";
-import { logObj } from "../util";
+import { formatErrorDetails, logObj } from "../util";
 import { TranslatorFn, TranslatorParams, translate } from "../i18n/translator";
 import type { WebviewDiagnosticsSnapshot } from "./webview_diagnostics";
 
@@ -220,6 +220,9 @@ export class BaseViewModel {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sensitiveContextData: any = null,
     allowContinue: boolean = false,
+    // The caught error itself, when there is one: its `sensitive` payload
+    // (full URLs, full paths) is merged into sensitiveContextData below.
+    error?: unknown,
   ) {
     console.error(
       `Automation Error: ${automationErrorType}`,
@@ -268,6 +271,20 @@ export class BaseViewModel {
       "captureError",
       pageContext.captureError,
     );
+
+    // Merge the caught error's private payload (full URLs, full paths)
+    // into the sensitive bucket. It must never reach errorReportData, which
+    // is always submitted; collecting it must never break the report.
+    if (error !== undefined && error !== null) {
+      try {
+        const details = formatErrorDetails(error);
+        if (details.sensitive) {
+          Object.assign(sensitiveContextData, details.sensitive);
+        }
+      } catch (sensitiveError) {
+        console.error("failed to merge sensitive payload", sensitiveError);
+      }
+    }
 
     // Create the error
     await window.electron.database.createErrorReport(

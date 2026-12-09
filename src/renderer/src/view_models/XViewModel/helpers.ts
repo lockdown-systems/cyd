@@ -110,6 +110,9 @@ export async function runJobArchiveBuild(
         error: formatError(e as Error),
         ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
       },
+      null,
+      false,
+      e,
     );
     return false;
   }

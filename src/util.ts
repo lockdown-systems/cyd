@@ -125,8 +125,9 @@ export async function findOpenPort(): Promise<number> {
 export const packageExceptionForReport = (
   error: Error,
   diagnostics?: Record<string, unknown>,
+  sensitive?: Record<string, unknown>,
 ) => {
-  return serializeDiagnosticError(error, diagnostics);
+  return serializeDiagnosticError(error, diagnostics, sensitive);
 };
 
 export function getTimestampDaysAgo(days: number): string {

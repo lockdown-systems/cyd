@@ -1,13 +1,15 @@
 import fs from "fs";
 import path from "path";
 
-import { DiagnosticError } from "./shared/diagnostics";
+import { DiagnosticError, normalizeError } from "./shared/diagnostics";
 
 /**
  * Main-process diagnostics for filesystem-heavy failure reports (archive
  * builds). Everything here is best-effort: when in doubt, omit the field
  * rather than throw, because diagnostics must never break the flow they
- * observe. Paths are reduced to basenames and numbers, never full paths.
+ * observe. Diagnostics carry basenames and numbers only; the full path
+ * rides the `sensitive` payload, which reaches a report's
+ * sensitiveContextData and nothing else.
  */
 
 export interface OpenFileStats {
@@ -80,18 +82,18 @@ export function targetFileSystem(targetPath: string): TargetFileSystem | null {
 /**
  * Wrap an error in a DiagnosticError carrying filesystem diagnostics, so the
  * failure report can say how many handles the process held and where the
- * bytes were headed.
+ * bytes were headed. The shareable diagnostics name the target by basename;
+ * the full path goes to the `sensitive` payload so it can reach the report's
+ * sensitiveContextData.
  */
 export function withArchiveDiagnostics(
   error: unknown,
   stage: string,
   targetPath: string,
   extra?: Record<string, unknown>,
+  sensitive?: Record<string, unknown>,
 ): DiagnosticError {
-  const err =
-    error instanceof Error
-      ? error
-      : new Error(String(error ?? "Unknown error"));
+  const err = normalizeError(error);
   const errnoError = err as NodeJS.ErrnoException;
   const openFiles = countOpenFileResources();
   const diagnostics: Record<string, unknown> = {
@@ -105,5 +107,11 @@ export function withArchiveDiagnostics(
     ...(targetFileSystem(targetPath) ?? {}),
     ...(extra ?? {}),
   };
-  return new DiagnosticError(err.message, diagnostics);
+  return new DiagnosticError(
+    err.message,
+    diagnostics,
+    sensitive === undefined
+      ? { targetPath }
+      : { targetPath, ...sensitive },
+  );
 }

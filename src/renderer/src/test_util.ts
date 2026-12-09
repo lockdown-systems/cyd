@@ -538,6 +538,8 @@ export function lastErrorReport(report: { mock: { calls: unknown[][] } }): {
   errorType: string;
   screenshot: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  errorReport: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sensitiveContext: any;
 } {
   const calls = report.mock.calls;
@@ -548,6 +550,7 @@ export function lastErrorReport(report: { mock: { calls: unknown[][] } }): {
   return {
     errorType: last[2] as string,
     screenshot: last[5] as string,
+    errorReport: JSON.parse(last[3] as string),
     sensitiveContext: JSON.parse(last[6] as string),
   };
 }

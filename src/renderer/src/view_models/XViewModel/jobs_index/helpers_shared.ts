@@ -170,6 +170,8 @@ export async function indexContentParsePage(
         latestResponseData: latestResponseData,
         currentURL: vm.webview?.getURL(),
       },
+      false,
+      e,
     );
     return { success: false, errorTriggered: true };
   }

@@ -81,6 +81,7 @@ export async function archiveSaveTweet(
           currentURL: vm.webview?.getURL(),
         },
         true,
+        e,
       );
       return false;
     }
