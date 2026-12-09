@@ -12,25 +12,22 @@ vi.mock("../../../util", () => ({
   setJobsType: vi.fn(),
 }));
 
+const mockXHasSomeData = vi.fn().mockResolvedValue(true);
 vi.mock("../../../util_x", () => ({
-  xHasSomeData: vi.fn().mockResolvedValue(true),
+  xHasSomeData: (...args: unknown[]) => mockXHasSomeData(...args),
 }));
 
-// Mock child components
+// Heavy child component with its own data dependencies; not what this page is about
 vi.mock("../components/XLastImportOrBuildComponent.vue", () => ({
   default: {
     name: "XLastImportOrBuildComponent",
-    template: "<div></div>",
+    template: "<div />",
   },
 }));
 
-vi.mock("../../shared_components/wizard/BaseWizardPage.vue", () => ({
-  default: {
-    name: "BaseWizardPage",
-    template: "<div><slot></slot></div>",
-    props: ["breadcrumbProps", "buttonProps"],
-  },
-}));
+// NOTE: the real BaseWizardPage is used on purpose. Stubbing it with a
+// default-slot-only <div> rendered nothing, which is how the previous
+// version of this suite passed without testing anything.
 
 describe("XWizardDeleteOptionsPage", () => {
   let wrapper: VueWrapper;
@@ -43,99 +40,126 @@ describe("XWizardDeleteOptionsPage", () => {
         deleteTweets: false,
         deleteRetweets: false,
         deleteLikes: false,
+        deleteBookmarks: false,
+        unfollowEveryone: false,
         ...accountOverrides.xAccount,
       } as XAccount,
     }),
   });
 
+  const mountPage = (mockModel: Partial<XViewModel>) =>
+    mount(XWizardDeleteOptionsPage, {
+      props: {
+        model: mockModel as XViewModel,
+        userAuthenticated: true,
+        userPremium: true,
+      },
+      global: {
+        plugins: [i18n],
+      },
+    });
+
   beforeEach(() => {
     mockElectronAPI();
     vi.clearAllMocks();
+    mockXHasSomeData.mockResolvedValue(true);
   });
 
-  describe("basic rendering", () => {
-    it("should mount delete options page component", async () => {
-      const mockModel = createMockModel();
-
-      wrapper = mount(XWizardDeleteOptionsPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      expect(wrapper.exists()).toBe(true);
-    });
-
-    it("should render BaseWizardPage wrapper", async () => {
-      const mockModel = createMockModel();
-
-      wrapper = mount(XWizardDeleteOptionsPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      expect(wrapper.findComponent({ name: "BaseWizardPage" }).exists()).toBe(
-        true,
-      );
-    });
+  it("checks on mount whether the account has local data", async () => {
+    wrapper = mountPage(createMockModel());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockXHasSomeData).toHaveBeenCalledWith(expect.any(Number));
   });
 
-  describe("navigation", () => {
-    it("should emit setState with WizardDashboard when Back clicked", async () => {
-      const mockModel = createMockModel();
+  it("emits setState WizardDashboard when Back is clicked", async () => {
+    wrapper = mountPage(createMockModel());
 
-      wrapper = mount(XWizardDeleteOptionsPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+    const backButton = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("Back"));
+    expect(backButton, "Back button should render").toBeTruthy();
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    (backButton!.element as HTMLButtonElement).click();
+    await wrapper.vm.$nextTick();
 
-      const backButton = wrapper
-        .findAll("button")
-        .find((btn) => btn.text().includes("Back"));
-
-      if (backButton) {
-        (backButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
-
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([
-          State.WizardDashboard,
-        ]);
-      }
-    });
+    expect(wrapper.emitted("setState")).toEqual([[State.WizardDashboard]]);
   });
 
-  describe("data loading", () => {
-    it("should check for existing data on mount", async () => {
-      const { xHasSomeData } = await import("../../../util_x");
+  it("keeps Continue disabled until a delete option is selected", async () => {
+    wrapper = mountPage(createMockModel());
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-      const mockModel = createMockModel();
+    const continueButton = () =>
+      wrapper.findAll("button").find((btn) => btn.text().includes("Continue"));
 
-      wrapper = mount(XWizardDeleteOptionsPage, {
-        props: {
-          model: mockModel as XViewModel,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+    expect(
+      (continueButton()!.element as HTMLButtonElement).disabled,
+      "Continue should start disabled",
+    ).toBe(true);
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    await wrapper.find("#deleteTweets").setValue(true);
 
-      expect(xHasSomeData).toHaveBeenCalledWith(expect.any(Number));
-    });
+    expect((continueButton()!.element as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it("saves delete settings, marks jobsType as delete and advances to review on Continue", async () => {
+    const mockModel = createMockModel();
+    wrapper = mountPage(mockModel);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await wrapper.find("#deleteTweets").setValue(true);
+
+    const continueButton = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("Continue"));
+    expect(continueButton).toBeTruthy();
+    (continueButton!.element as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await wrapper.vm.$nextTick();
+
+    const electron = window.electron as unknown as {
+      database: { saveAccount: ReturnType<typeof vi.fn> };
+    };
+    expect(electron.database.saveAccount).toHaveBeenCalled();
+    const saved = JSON.parse(
+      electron.database.saveAccount.mock.calls[0][0] as string,
+    );
+    expect(saved.xAccount.deleteMyData).toBe(true);
+    expect(saved.xAccount.deleteTweets).toBe(true);
+
+    const { setJobsType } = await import("../../../util");
+    expect(setJobsType).toHaveBeenCalledWith(
+      (mockModel.account as XAccount).id,
+      "delete",
+    );
+    expect(wrapper.emitted("setState")).toContainEqual([State.WizardReview]);
+  });
+
+  it("disables the data-deletion checkboxes when there is no local data", async () => {
+    mockXHasSomeData.mockResolvedValue(false);
+    wrapper = mountPage(createMockModel());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(
+      (wrapper.find("#deleteTweets").element as HTMLInputElement).disabled,
+    ).toBe(true);
+  });
+
+  it("allows unfollow-everyone without local data (it is not a data deletion)", async () => {
+    mockXHasSomeData.mockResolvedValue(false);
+    wrapper = mountPage(createMockModel());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const unfollow = wrapper.find("#unfollowEveryone");
+    expect((unfollow.element as HTMLInputElement).disabled).toBe(false);
+
+    await unfollow.setValue(true);
+
+    const continueButton = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("Continue"));
+    expect((continueButton!.element as HTMLButtonElement).disabled).toBe(false);
   });
 });

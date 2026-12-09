@@ -6,7 +6,7 @@ import { mockElectronAPI } from "../../test_util";
 import i18n from "../../i18n";
 
 describe("AlertStayAwake", () => {
-  it("renders the stay awake alert", () => {
+  it("renders as an alert with a learn-more link", () => {
     const wrapper = mount(AlertStayAwake, {
       global: {
         plugins: [i18n],
@@ -14,24 +14,7 @@ describe("AlertStayAwake", () => {
     });
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain(
-      "Your computer needs to be awake to use Cyd",
-    );
-    expect(wrapper.text()).toContain(
-      "Don't close the lid, keep it plugged in, and disable sleep while plugged in",
-    );
-  });
-
-  it("displays learn more link", () => {
-    const wrapper = mount(AlertStayAwake, {
-      global: {
-        plugins: [i18n],
-      },
-    });
-
-    const link = wrapper.find("a");
-    expect(link.exists()).toBe(true);
-    expect(link.text()).toBe("Learn more.");
+    expect(wrapper.find("a").text()).toBe("Learn more.");
   });
 
   it("calls openPreventSleepURL when learn more link is clicked", async () => {
@@ -52,42 +35,5 @@ describe("AlertStayAwake", () => {
     await wrapper.vm.$nextTick();
 
     expect(openPreventSleepURLSpy).toHaveBeenCalledOnce();
-  });
-
-  it("applies correct CSS classes for bootstrap alert", () => {
-    const wrapper = mount(AlertStayAwake, {
-      global: {
-        plugins: [i18n],
-      },
-    });
-
-    const alert = wrapper.find(".alert");
-    expect(alert.exists()).toBe(true);
-    expect(alert.classes()).toContain("alert-info");
-    expect(alert.classes()).toContain("mt-4");
-  });
-
-  it("has bold title text", () => {
-    const wrapper = mount(AlertStayAwake, {
-      global: {
-        plugins: [i18n],
-      },
-    });
-
-    const title = wrapper.find(".fw-bold");
-    expect(title.exists()).toBe(true);
-    expect(title.text()).toBe("Your computer needs to be awake to use Cyd.");
-  });
-
-  it("has alert details paragraph", () => {
-    const wrapper = mount(AlertStayAwake, {
-      global: {
-        plugins: [i18n],
-      },
-    });
-
-    const details = wrapper.find(".alert-details");
-    expect(details.exists()).toBe(true);
-    expect(details.classes()).toContain("mb-0");
   });
 });

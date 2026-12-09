@@ -22,8 +22,8 @@ export async function deleteRetweetsStart(
     : getTimestampDaysAgo(0);
 
   const tweets = controller.fetchTweetsWithMediaAndURLs(
-    "t.deletedRetweetAt IS NULL AND t.text LIKE ? AND t.createdAt <= ?",
-    ["RT @%", daysOldTimestamp],
+    "t.deletedRetweetAt IS NULL AND t.text LIKE ? AND t.username = ? AND t.createdAt <= ?",
+    ["RT @%", controller.account.username, daysOldTimestamp],
   );
 
   return { tweets };

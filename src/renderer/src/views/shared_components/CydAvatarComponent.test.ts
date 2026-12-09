@@ -3,6 +3,9 @@ import { mount } from "@vue/test-utils";
 import CydAvatarComponent from "./CydAvatarComponent.vue";
 import i18n from "../../i18n";
 
+const imageSrc = (wrapper: ReturnType<typeof mount>) =>
+  wrapper.find("img").attributes("src") ?? "";
+
 describe("CydAvatarComponent", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -10,71 +13,68 @@ describe("CydAvatarComponent", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it("should render an image element", () => {
+  it("starts on the plain stance", () => {
     const wrapper = mount(CydAvatarComponent, {
-      global: {
-        plugins: [i18n],
-      },
+      global: { plugins: [i18n] },
     });
 
-    const img = wrapper.find("img");
-    expect(img.exists()).toBe(true);
-    expect(img.attributes("alt")).toBe("Cyd");
+    expect(imageSrc(wrapper)).toContain("cyd-plain");
+    expect(wrapper.find("img").attributes("alt")).toBe("Cyd");
   });
 
-  it("should use default height of 200", () => {
-    const wrapper = mount(CydAvatarComponent, {
-      global: {
-        plugins: [i18n],
-      },
+  it("applies the default and custom height", () => {
+    const defaultWrapper = mount(CydAvatarComponent, {
+      global: { plugins: [i18n] },
     });
+    expect(defaultWrapper.find("img").attributes("height")).toBe("200");
 
-    const img = wrapper.find("img");
-    expect(img.attributes("height")).toBe("200");
+    const customWrapper = mount(CydAvatarComponent, {
+      props: { height: 150 },
+      global: { plugins: [i18n] },
+    });
+    expect(customWrapper.find("img").attributes("height")).toBe("150");
   });
 
-  it("should accept custom height prop", () => {
+  it("cycles to a different stance after the idle delay", async () => {
+    // random() = 0.99 -> longest wait (~8s), stance index 4 ("shrug"),
+    // blink roll 1 -> "looking" instead of blinking
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+
     const wrapper = mount(CydAvatarComponent, {
-      props: {
-        height: 150,
-      },
-      global: {
-        plugins: [i18n],
-      },
+      global: { plugins: [i18n] },
     });
 
-    const img = wrapper.find("img");
-    expect(img.attributes("height")).toBe("150");
+    await vi.advanceTimersByTimeAsync(8000);
+
+    expect(imageSrc(wrapper)).toContain("cyd-shrug");
   });
 
-  it("should have valid image src", () => {
+  it("shows the blink overlay and clears it after 500ms", async () => {
+    // random() = 0 -> shortest wait (5s), stance stays "plain", blink roll 0 -> blink
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
     const wrapper = mount(CydAvatarComponent, {
-      global: {
-        plugins: [i18n],
-      },
+      global: { plugins: [i18n] },
     });
 
-    const img = wrapper.find("img");
-    const src = img.attributes("src");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(imageSrc(wrapper)).toContain("cyd-plain-blink");
 
-    // Should contain "cyd" and ".svg" in the filename
-    expect(src).toBeDefined();
-    expect(src).toContain("cyd");
-    expect(src).toContain(".svg");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(imageSrc(wrapper)).not.toContain("-blink");
   });
 
-  it("should start with plain stance image", () => {
+  it("clears its timers when unmounted", () => {
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+
     const wrapper = mount(CydAvatarComponent, {
-      global: {
-        plugins: [i18n],
-      },
+      global: { plugins: [i18n] },
     });
+    wrapper.unmount();
 
-    const img = wrapper.find("img");
-    const src = img.attributes("src");
-
-    expect(src).toContain("cyd-plain");
+    expect(clearTimeoutSpy).toHaveBeenCalled();
   });
 });

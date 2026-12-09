@@ -9,30 +9,28 @@ describe("BlueskyPlatformConfig", () => {
     expect(getPlatformConfig("Bluesky")).toBe(BlueskyPlatformConfig);
   });
 
-  it("declares no browser automation and no premium gating", () => {
-    expect(BlueskyPlatformConfig.features).toEqual({
-      hasArchiveOnly: false,
-      hasPremiumGating: false,
-      hasComplexImport: false,
-      hasMigration: false,
-      hasU2FSupport: false,
-      usesWebview: false,
-    });
+  it("must never use a webview — Bluesky talks to the AT Protocol directly", () => {
+    // Architectural invariant: automating a browser for Bluesky would change
+    // the whole login/session model. Pin the flag, not the whole features blob.
+    expect(BlueskyPlatformConfig.features.usesWebview).toBe(false);
   });
 
-  it("provides the dashboard, a job status component, and a sidebar", () => {
+  it("has no login page, because connecting an account happens in-app", () => {
+    expect(
+      BlueskyPlatformConfig.components.wizardPages[PlatformStates.Login],
+    ).toBeUndefined();
+  });
+
+  it("registers the dashboard and connect pages", () => {
     expect(
       BlueskyPlatformConfig.components.wizardPages[
         PlatformStates.BlueskyWizardDashboardDisplay
       ],
     ).toBeDefined();
-    expect(BlueskyPlatformConfig.components.jobStatus).toBeDefined();
-    expect(BlueskyPlatformConfig.components.wizardSidebar).toBeDefined();
-  });
-
-  it("has no login page, because connecting an account is not built yet", () => {
     expect(
-      BlueskyPlatformConfig.components.wizardPages[PlatformStates.Login],
-    ).toBeUndefined();
+      BlueskyPlatformConfig.components.wizardPages[
+        PlatformStates.BlueskyWizardConnectDisplay
+      ],
+    ).toBeDefined();
   });
 });

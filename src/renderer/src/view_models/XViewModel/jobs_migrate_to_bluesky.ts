@@ -4,6 +4,10 @@ import { RunJobsState } from "./types";
 import * as Helpers from "./helpers";
 import * as RateLimitOps from "./rate_limit";
 
+// Upper bound on consecutive rate-limit retries per tweet before we
+// give up on that tweet instead of looping forever.
+const MAX_RATE_LIMIT_RETRIES = 10;
+
 export async function runJobMigrateBluesky(
   vm: XViewModel,
   jobIndex: number,
@@ -31,7 +35,8 @@ export async function runJobMigrateBluesky(
   // Loop through tweets and migrate them
   for (const tweet of tweetCounts.toMigrateTweets) {
     let finished = false;
-    // Loop until we're finished (retry on rate limit)
+    let rateLimitRetries = 0;
+    // Loop until we're finished (retry on rate limit, but never forever)
     while (!finished) {
       vm.currentTweetItem = tweet;
       const resp = await window.electron.X.blueskyMigrateTweet(
@@ -44,6 +49,15 @@ export async function runJobMigrateBluesky(
         // Were we rate limited?
         vm.rateLimitInfo = await window.electron.X.isRateLimited(vm.account.id);
         if (vm.rateLimitInfo.isRateLimited) {
+          rateLimitRetries += 1;
+          if (rateLimitRetries > MAX_RATE_LIMIT_RETRIES) {
+            console.error("Rate limit retries exhausted for tweet", tweet.id);
+            vm.progress.migrateSkippedTweetsCount++;
+            vm.progress.migrateSkippedTweetsErrors[tweet.id] =
+              "rate limit retries exhausted";
+            finished = true;
+            continue;
+          }
           await RateLimitOps.waitForRateLimit(vm);
           await window.electron.X.resetRateLimitInfo(vm.account.id);
         } else {
@@ -101,7 +115,8 @@ export async function runJobMigrateBlueskyDelete(
   // Loop through migrated posts and delete them
   for (const tweet of tweetCounts.alreadyMigratedTweets) {
     let finished = false;
-    // Loop until we're finished (retry on rate limit)
+    let rateLimitRetries = 0;
+    // Loop until we're finished (retry on rate limit, but never forever)
     while (!finished) {
       vm.currentTweetItem = tweet;
       const resp = await window.electron.X.blueskyDeleteMigratedTweet(
@@ -114,6 +129,15 @@ export async function runJobMigrateBlueskyDelete(
         // Were we rate limited?
         vm.rateLimitInfo = await window.electron.X.isRateLimited(vm.account.id);
         if (vm.rateLimitInfo.isRateLimited) {
+          rateLimitRetries += 1;
+          if (rateLimitRetries > MAX_RATE_LIMIT_RETRIES) {
+            console.error("Rate limit retries exhausted for tweet", tweet.id);
+            vm.progress.migrateDeleteSkippedPostsCount++;
+            vm.progress.migrateSkippedTweetsErrors[tweet.id] =
+              "rate limit retries exhausted";
+            finished = true;
+            continue;
+          }
           await RateLimitOps.waitForRateLimit(vm);
           await window.electron.X.resetRateLimitInfo(vm.account.id);
         } else {

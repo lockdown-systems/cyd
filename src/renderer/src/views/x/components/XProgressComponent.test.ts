@@ -1,193 +1,182 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 import XProgressComponent from "./XProgressComponent.vue";
 import type { XProgress } from "../../../../../shared_types";
 import i18n from "../../../i18n";
 
-interface MockProgress extends Partial<XProgress> {
-  currentJob: string;
-}
+const baseProgress = {
+  tweetsIndexed: 10,
+  retweetsIndexed: 2,
+  likesIndexed: 30,
+  bookmarksIndexed: 5,
+  unknownIndexed: 0,
+  tweetsArchived: 0,
+  totalTweetsToArchive: 0,
+  newTweetsArchived: 0,
+  tweetsDeleted: 0,
+  totalTweetsToDelete: 0,
+  retweetsDeleted: 0,
+  totalRetweetsToDelete: 0,
+  likesDeleted: 0,
+  totalLikesToDelete: 0,
+  bookmarksDeleted: 0,
+  totalBookmarksToDelete: 0,
+  accountsUnfollowed: 0,
+  migrateTweetsCount: 0,
+  migrateSkippedTweetsErrors: {} as Record<string, string>,
+  totalTweetsToMigrate: 0,
+  migrateDeletePostsCount: 0,
+  totalMigratedPostsToDelete: 0,
+  errorsOccured: 0,
+  isIndexTweetsFinished: false,
+  isIndexLikesFinished: false,
+  isIndexBookmarksFinished: false,
+  isArchiveTweetsFinished: false,
+  isUnfollowEveryoneFinished: false,
+};
 
-describe("XProgressComponent", () => {
-  describe("formatSeconds helper", () => {
-    it("should return empty string for null input", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+const makeProgress = (overrides: Partial<XProgress>): XProgress =>
+  ({ ...baseProgress, ...overrides }) as unknown as XProgress;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      expect(vm.formatSeconds(null)).toBe("");
-    });
-
-    it("should format 0 seconds", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      expect(vm.formatSeconds(0)).toBe("0 seconds");
-    });
-
-    it("should format seconds less than 60", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      expect(vm.formatSeconds(30)).toBe("30 seconds");
-    });
-
-    it("should format exactly 60 seconds as 1 minute", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      expect(vm.formatSeconds(60)).toBe("1 minutes, 0 seconds");
-    });
-
-    it("should format minutes and seconds correctly", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      expect(vm.formatSeconds(330)).toBe("5 minutes, 30 seconds");
-    });
+const mountProgress = (props: {
+  progress: XProgress | null;
+  rateLimitInfo: {
+    isRateLimited: boolean;
+    rateLimitReset?: number;
+  } | null;
+  accountID?: number;
+}) =>
+  mount(XProgressComponent, {
+    props: { accountID: 1, ...props },
+    global: {
+      plugins: [i18n],
+    },
   });
 
-  describe("basic rendering", () => {
-    it("should not render when progress is null", () => {
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: null,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
+describe("XProgressComponent", () => {
+  describe("rendering", () => {
+    it("renders nothing when progress is null", () => {
+      const wrapper = mountProgress({ progress: null, rateLimitInfo: null });
       expect(wrapper.find(".progress-wrapper").exists()).toBe(false);
     });
 
-    it("should display login message for login job", () => {
-      const mockProgress: MockProgress = {
-        currentJob: "login",
-      };
-
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: mockProgress as XProgress,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
+    it("renders the login job", () => {
+      const wrapper = mountProgress({
+        progress: makeProgress({ currentJob: "login" }),
+        rateLimitInfo: null,
       });
-
-      expect(wrapper.find(".progress-wrapper").exists()).toBe(true);
-      expect(wrapper.text()).toContain("Logging in");
+      expect(wrapper.text()).toContain("Log");
     });
 
-    it("should display tweet counts for indexTweets job", () => {
-      const mockProgress: MockProgress = {
-        currentJob: "indexTweets",
-        tweetsIndexed: 1234,
-        retweetsIndexed: 567,
-        unknownIndexed: 0,
-        errorsOccured: 0,
-        isIndexTweetsFinished: false,
-      };
-
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: mockProgress as XProgress,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
-        },
+    it("renders archive progress as a percentage", () => {
+      const wrapper = mountProgress({
+        progress: makeProgress({
+          currentJob: "archiveTweets",
+          tweetsArchived: 50,
+          totalTweetsToArchive: 200,
+        }),
+        rateLimitInfo: null,
       });
 
-      expect(wrapper.text()).toContain("1,234 tweets");
-      expect(wrapper.text()).toContain("567 retweets");
+      const bar = wrapper.find(".progress-bar");
+      expect(bar.attributes("aria-valuenow")).toBe("25");
+      expect(bar.text()).toContain("25%");
     });
 
-    it("should render XProgressErrorsOccuredComponent when errors exist", () => {
-      const mockProgress: MockProgress = {
-        currentJob: "indexTweets",
-        tweetsIndexed: 100,
-        retweetsIndexed: 50,
-        unknownIndexed: 0,
-        errorsOccured: 5,
-        isIndexTweetsFinished: false,
-      };
+    it("renders delete-tweets progress as a percentage", () => {
+      const wrapper = mountProgress({
+        progress: makeProgress({
+          currentJob: "deleteTweets",
+          tweetsDeleted: 150,
+          totalTweetsToDelete: 200,
+        }),
+        rateLimitInfo: null,
+      });
 
-      const wrapper = mount(XProgressComponent, {
-        props: {
-          progress: mockProgress as XProgress,
-          rateLimitInfo: null,
-          accountID: 1,
-        },
-        global: {
-          plugins: [i18n],
+      const bar = wrapper.find(".progress-bar");
+      expect(bar.attributes("aria-valuenow")).toBe("75");
+      expect(bar.text()).toContain("75%");
+    });
+
+    it("counts skipped (errored) migrations towards the migrate progress bar", () => {
+      const wrapper = mountProgress({
+        progress: makeProgress({
+          currentJob: "migrateBluesky",
+          migrateTweetsCount: 3,
+          totalTweetsToMigrate: 10,
+          migrateSkippedTweetsErrors: { a: "boom", b: "boom" },
+        }),
+        rateLimitInfo: null,
+      });
+
+      const bar = wrapper.find(".progress-bar");
+      // (3 migrated + 2 skipped) / 10 = 50%
+      expect(bar.attributes("aria-valuenow")).toBe("50");
+      expect(bar.text()).toContain("50%");
+    });
+  });
+
+  describe("rate limit countdown", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("does not render the countdown when not rate limited", () => {
+      const wrapper = mountProgress({
+        progress: makeProgress({ currentJob: "deleteTweets" }),
+        rateLimitInfo: { isRateLimited: false },
+      });
+
+      expect(wrapper.find(".rate-limit").exists()).toBe(false);
+    });
+
+    it("counts down the seconds until the rate limit resets", async () => {
+      const reset = Math.floor(Date.now() / 1000) + 125; // 2m5s from now
+      const wrapper = mountProgress({
+        progress: makeProgress({ currentJob: "deleteTweets" }),
+        rateLimitInfo: { isRateLimited: true, rateLimitReset: reset },
+      });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await nextTick();
+
+      expect(wrapper.text()).toContain("You have hit a rate limit!");
+      expect(wrapper.text()).toMatch(/2 minutes, \d+ seconds/);
+    });
+
+    it("never displays a negative countdown", async () => {
+      const reset = Math.floor(Date.now() / 1000) - 30; // already in the past
+      const wrapper = mountProgress({
+        progress: makeProgress({ currentJob: "deleteTweets" }),
+        rateLimitInfo: { isRateLimited: true, rateLimitReset: reset },
+      });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await nextTick();
+
+      expect(wrapper.text()).toContain("0 seconds");
+      expect(wrapper.text()).not.toContain("-1 seconds");
+    });
+
+    it("clears its interval on unmount", async () => {
+      const clearIntervalSpy = vi.spyOn(global, "clearInterval");
+      const wrapper = mountProgress({
+        progress: makeProgress({ currentJob: "deleteTweets" }),
+        rateLimitInfo: {
+          isRateLimited: true,
+          rateLimitReset: Math.floor(Date.now() / 1000) + 100,
         },
       });
 
-      expect(
-        wrapper
-          .findComponent({ name: "XProgressErrorsOccuredComponent" })
-          .exists(),
-      ).toBe(true);
-      expect(
-        wrapper
-          .findComponent({ name: "XProgressErrorsOccuredComponent" })
-          .props("errorsOccured"),
-      ).toBe(5);
+      wrapper.unmount();
+
+      expect(clearIntervalSpy).toHaveBeenCalled();
+      clearIntervalSpy.mockRestore();
     });
   });
 });

@@ -11,12 +11,6 @@ import {
 } from "../../test_util";
 import { createMockXViewModel, createMockJob } from "./test_util";
 
-// Mock the helpers module
-vi.mock("./helpers", () => ({
-  finishJob: vi.fn().mockResolvedValue(undefined),
-  syncProgress: vi.fn().mockResolvedValue(undefined),
-}));
-
 describe("jobs_index.ts", () => {
   let vm: XViewModel;
   let mockElectron: ReturnType<typeof mockElectronAPI>;

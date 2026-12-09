@@ -81,6 +81,14 @@ describe("XAccountController - Deletion integration", () => {
   test("deleteRetweetsStart, deleteLikesStart, and deleteBookmarksStart target active items", async () => {
     const controller = controllerContext!.controller;
 
+    // A retweet authored by someone else that the user liked or archived must
+    // NOT be queued as one of the user's own retweets to undo.
+    seedTweet(controller, {
+      tweetID: "other-users-retweet",
+      username: "someone-else",
+      text: "RT @friend",
+      createdAt: getTimestampDaysAgo(90),
+    });
     const retweetOld = seedTweet(controller, {
       tweetID: "retweet-old",
       text: "RT @friend",

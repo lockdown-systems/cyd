@@ -1,182 +1,162 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mount } from "@vue/test-utils";
+import { reactive, nextTick } from "vue";
 import XDisplayTweet from "./XDisplayTweet.vue";
+import { mockElectronAPI } from "../../../test_util";
+import { RunJobsState } from "../../../view_models/XViewModel";
+import type { XTweetItem } from "../../../../../shared_types";
 import i18n from "../../../i18n";
 
-interface MockModel {
-  currentTweetItem: null;
-}
+const makeTweet = (overrides: Partial<XTweetItem> = {}): XTweetItem =>
+  ({
+    id: "123",
+    t: "Hello world",
+    l: 42,
+    r: 7,
+    d: new Date(Date.UTC(2026, 0, 15, 12, 0, 0)).toISOString(),
+    i: [],
+    v: [],
+    ...overrides,
+  }) as XTweetItem;
+
+const makeModel = (runJobsState: RunJobsState = RunJobsState.DeleteTweets) =>
+  reactive({
+    currentTweetItem: null as XTweetItem | null,
+    runJobsState,
+    account: {
+      xAccount: { username: "tester" },
+    },
+  });
+
+const mountDisplay = (
+  model: ReturnType<typeof makeModel>,
+  mediaPath = "/media",
+) =>
+  mount(XDisplayTweet, {
+    props: {
+      model: model as never,
+      mediaPath,
+    },
+    global: {
+      plugins: [i18n],
+    },
+  });
+
+const setTweet = async (
+  model: ReturnType<typeof makeModel>,
+  tweet: XTweetItem,
+) => {
+  model.currentTweetItem = tweet;
+  await nextTick();
+  // Let the watcher's async image loading finish
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+};
 
 describe("XDisplayTweet", () => {
-  describe("basic rendering", () => {
-    it("should render parent container with correct classes", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
+  beforeEach(() => {
+    mockElectronAPI();
+    window.electron.getImageDataURIFromFile = vi.fn(
+      async (path: string) => `data:image/png;base64,${btoa(path)}`,
+    );
+  });
 
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+  it("renders nothing but the container when there is no current tweet", () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
 
-      const parent = wrapper.find(".parent");
-      expect(parent.exists()).toBe(true);
-      expect(parent.classes()).toContain("d-flex");
-      expect(parent.classes()).toContain("justify-content-center");
-      expect(parent.classes()).toContain("align-items-start");
-    });
+    expect(wrapper.find(".parent").exists()).toBe(true);
+    expect(wrapper.find(".tweet").exists()).toBe(false);
+  });
 
-    it("should not render tweet when tweetItem is null", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
+  it("renders the author, text, and counts in delete mode", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
 
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+    await setTweet(model, makeTweet({ t: "hello cyd", l: 42, r: 7 }));
 
-      expect(wrapper.find(".tweet-container").exists()).toBe(false);
+    expect(wrapper.text()).toContain("@tester");
+    expect(wrapper.text()).toContain("hello cyd");
+    expect(wrapper.text()).toContain("42");
+    expect(wrapper.text()).toContain("7");
+  });
+
+  it("calls getImageDataURIFromFile for each image on the tweet", async () => {
+    const model = makeModel();
+    mountDisplay(model, "/tweets/media");
+
+    await setTweet(model, makeTweet({ i: ["a.jpg", "b.jpg"] }));
+
+    expect(window.electron.getImageDataURIFromFile).toHaveBeenCalledWith(
+      "/tweets/media/a.jpg",
+    );
+    expect(window.electron.getImageDataURIFromFile).toHaveBeenCalledWith(
+      "/tweets/media/b.jpg",
+    );
+  });
+
+  it("lays out a single image full width", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
+
+    await setTweet(model, makeTweet({ i: ["one.jpg"] }));
+
+    const cell = wrapper.find(".images-container > div");
+    expect(cell.classes()).toContain("col-12");
+  });
+
+  it("lays out two images half width each", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
+
+    await setTweet(model, makeTweet({ i: ["one.jpg", "two.jpg"] }));
+
+    const cells = wrapper.findAll(".images-container > div");
+    expect(cells).toHaveLength(2);
+    cells.forEach((cell) => expect(cell.classes()).toContain("col-6"));
+  });
+
+  it("lays out three images two per row", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
+
+    await setTweet(
+      model,
+      makeTweet({ i: ["one.jpg", "two.jpg", "three.jpg"] }),
+    );
+
+    const cells = wrapper.findAll(".images-container > div");
+    expect(cells).toHaveLength(3);
+    cells.forEach((cell) => {
+      expect(cell.classes()).toContain("col-6");
+      expect(cell.classes()).toContain("col-md-6");
     });
   });
 
-  describe("getImageClass helper", () => {
-    it("should return correct class for single image", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
+  it("lays out five images three per row on desktop", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
 
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+    await setTweet(
+      model,
+      makeTweet({ i: ["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg"] }),
+    );
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      vm.imageDataURIs = ["data:image/png;base64,test"];
-
-      expect(vm.getImageClass(0)).toBe("col-12 d-flex justify-content-center");
+    const cells = wrapper.findAll(".images-container > div");
+    expect(cells).toHaveLength(5);
+    cells.forEach((cell) => {
+      expect(cell.classes()).toContain("col-6");
+      expect(cell.classes()).toContain("col-md-4");
     });
+  });
 
-    it("should return correct class for two images", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
+  it("shows a video placeholder instead of images when the tweet has a video", async () => {
+    const model = makeModel();
+    const wrapper = mountDisplay(model);
 
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
+    await setTweet(model, makeTweet({ v: ["clip.mp4"] }));
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      vm.imageDataURIs = [
-        "data:image/png;base64,test1",
-        "data:image/png;base64,test2",
-      ];
-
-      expect(vm.getImageClass(0)).toBe("col-6");
-    });
-
-    it("should return correct class for three images", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
-
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      vm.imageDataURIs = [
-        "data:image/png;base64,test1",
-        "data:image/png;base64,test2",
-        "data:image/png;base64,test3",
-      ];
-
-      expect(vm.getImageClass(0)).toBe("col-6 col-md-6");
-    });
-
-    it("should return correct class for four images", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
-
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      vm.imageDataURIs = [
-        "data:image/png;base64,test1",
-        "data:image/png;base64,test2",
-        "data:image/png;base64,test3",
-        "data:image/png;base64,test4",
-      ];
-
-      expect(vm.getImageClass(0)).toBe("col-6 col-md-6");
-    });
-
-    it("should return correct class for five or more images", () => {
-      const mockModel: MockModel = {
-        currentTweetItem: null,
-      };
-
-      const wrapper = mount(XDisplayTweet, {
-        props: {
-          model: mockModel as never,
-          mediaPath: "/path/to/media",
-        },
-        global: {
-          plugins: [i18n],
-        },
-      });
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vm = wrapper.vm as any;
-      vm.imageDataURIs = [
-        "data:image/png;base64,test1",
-        "data:image/png;base64,test2",
-        "data:image/png;base64,test3",
-        "data:image/png;base64,test4",
-        "data:image/png;base64,test5",
-      ];
-
-      expect(vm.getImageClass(0)).toBe("col-6 col-md-4");
-    });
+    expect(wrapper.find(".video-placeholder").exists()).toBe(true);
+    expect(wrapper.find(".images-container").exists()).toBe(false);
   });
 });

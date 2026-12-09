@@ -60,6 +60,8 @@ describe("helpers_archive.ts", () => {
         "123",
       );
       expect(vm.progress.tweetsArchived).toBe(1);
+      // Already-archived pages must not count towards new archives
+      expect(vm.progress.newTweetsArchived).toBe(0);
     });
 
     it("should load URL and save page for new tweet", async () => {
@@ -80,6 +82,8 @@ describe("helpers_archive.ts", () => {
         "/output/path",
         "tweet_123",
       );
+      expect(vm.progress.tweetsArchived).toBe(1);
+      expect(vm.progress.newTweetsArchived).toBe(1);
     });
 
     it("should handle already deleted tweets", async () => {

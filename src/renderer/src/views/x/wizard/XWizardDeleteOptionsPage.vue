@@ -15,6 +15,9 @@ const { t } = useI18n();
 // Props
 interface Props extends StandardWizardPageProps {
   model: XViewModel;
+  /** Passed through from PlatformView; controls premium badge visibility. */
+  userAuthenticated?: boolean;
+  userPremium?: boolean;
 }
 
 const props = defineProps<Props>();

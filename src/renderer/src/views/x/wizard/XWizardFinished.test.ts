@@ -19,13 +19,6 @@ vi.mock("../../shared_components/UpsellComponent.vue", () => ({
   },
 }));
 
-vi.mock("../../shared_components/ButtonsComponent.vue", () => ({
-  default: {
-    name: "ButtonsComponent",
-    template: "<div><slot></slot></div>",
-  },
-}));
-
 describe("XWizardFinished", () => {
   let wrapper: VueWrapper;
   let mockEmitter: {
@@ -388,12 +381,14 @@ describe("XWizardFinished", () => {
 
   describe("navigation", () => {
     it("should emit setState with WizardReview when Run Again clicked", async () => {
-      const mockModel = createMockModel();
+      const { getJobsType } = await import("../../../util");
+      (getJobsType as ReturnType<typeof vi.fn>).mockReturnValue("save");
+      const mockModel = createMockModel({ xAccount: { archiveTweets: true } });
 
       wrapper = mount(XWizardFinished, {
         props: {
           model: mockModel as XViewModel,
-          failureStateIndexTweets_FailedToRetryAfterRateLimit: false,
+          failureStateIndexTweets_FailedToRetryAfterRateLimit: true,
           failureStateIndexLikes_FailedToRetryAfterRateLimit: false,
         },
         global: {
@@ -410,15 +405,16 @@ describe("XWizardFinished", () => {
 
       const runAgainButton = wrapper
         .findAll("button")
-        .find((btn) => btn.text().includes("Run Again"));
+        .find((btn) => btn.text().includes("Run Again with Same Settings"));
 
-      if (runAgainButton) {
-        (runAgainButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
+      expect(
+        runAgainButton,
+        "Run Again button should render when the rate-limit failure prop is set",
+      ).toBeTruthy();
+      (runAgainButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
 
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([State.WizardReview]);
-      }
+      expect(wrapper.emitted("setState")).toEqual([[State.WizardReview]]);
     });
 
     it("should emit setState with WizardDashboard when Dashboard clicked", async () => {
@@ -444,17 +440,13 @@ describe("XWizardFinished", () => {
 
       const dashboardButton = wrapper
         .findAll("button")
-        .find((btn) => btn.text().includes("Dashboard"));
+        .find((btn) => btn.text().includes("Continue to Dashboard"));
 
-      if (dashboardButton) {
-        (dashboardButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
+      expect(dashboardButton, "Dashboard button should render").toBeTruthy();
+      (dashboardButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
 
-        expect(wrapper.emitted("setState")).toBeTruthy();
-        expect(wrapper.emitted("setState")?.[0]).toEqual([
-          State.WizardDashboard,
-        ]);
-      }
+      expect(wrapper.emitted("setState")).toEqual([[State.WizardDashboard]]);
     });
   });
 
@@ -509,15 +501,17 @@ describe("XWizardFinished", () => {
         .findAll("button")
         .find((btn) => btn.text().includes("Submit Error Report"));
 
-      if (submitButton) {
-        (submitButton.element as HTMLButtonElement).click();
-        await wrapper.vm.$nextTick();
+      expect(
+        submitButton,
+        "Submit Error Report should render when errors occurred",
+      ).toBeTruthy();
+      (submitButton!.element as HTMLButtonElement).click();
+      await wrapper.vm.$nextTick();
 
-        expect(mockEmitter.emit).toHaveBeenCalledWith(
-          "show-automation-error",
-          expect.any(Number),
-        );
-      }
+      expect(mockEmitter.emit).toHaveBeenCalledWith(
+        "show-automation-error",
+        expect.any(Number),
+      );
     });
   });
 

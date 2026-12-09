@@ -138,12 +138,25 @@ const startClicked = async () => {
 
   // Import tweets
   statusImportingTweets.value = ImportStatus.Active;
-  const tweetsResp: XImportArchiveResponse =
-    await window.electron.X.importXArchive(
+  let tweetsResp: XImportArchiveResponse;
+  try {
+    tweetsResp = await window.electron.X.importXArchive(
       props.model.account.id,
       unzippedPath,
       "tweets",
     );
+  } catch (e) {
+    statusImportingTweets.value = ImportStatus.Failed;
+    errorMessages.value.push(`${e}`);
+    importFailed.value = true;
+    if (isZip) {
+      await window.electron.X.deleteUnzippedXArchive(
+        props.model.account.id,
+        unzippedPath,
+      );
+    }
+    return;
+  }
   tweetCountString.value = createCountString(
     tweetsResp.importCount,
     tweetsResp.skipCount,
@@ -163,12 +176,25 @@ const startClicked = async () => {
 
   // Import likes
   statusImportingLikes.value = ImportStatus.Active;
-  const likesResp: XImportArchiveResponse =
-    await window.electron.X.importXArchive(
+  let likesResp: XImportArchiveResponse;
+  try {
+    likesResp = await window.electron.X.importXArchive(
       props.model.account.id,
       unzippedPath,
       "likes",
     );
+  } catch (e) {
+    statusImportingLikes.value = ImportStatus.Failed;
+    errorMessages.value.push(`${e}`);
+    importFailed.value = true;
+    if (isZip) {
+      await window.electron.X.deleteUnzippedXArchive(
+        props.model.account.id,
+        unzippedPath,
+      );
+    }
+    return;
+  }
   likeCountString.value = createCountString(
     likesResp.importCount,
     likesResp.skipCount,
@@ -194,10 +220,14 @@ const startClicked = async () => {
     statusBuildCydArchive.value = ImportStatus.Failed;
     errorMessages.value.push(`${e}`);
     importFailed.value = true;
-    await window.electron.X.deleteUnzippedXArchive(
-      props.model.account.id,
-      unzippedPath,
-    );
+    // Only delete the unzipped archive if we extracted it from a ZIP file —
+    // never delete a folder the user pointed us at directly
+    if (isZip) {
+      await window.electron.X.deleteUnzippedXArchive(
+        props.model.account.id,
+        unzippedPath,
+      );
+    }
     return;
   }
   emitter.emit(`x-update-archive-info-${props.model.account.id}`);
