@@ -80,6 +80,14 @@ export function targetFileSystem(targetPath: string): TargetFileSystem | null {
 }
 
 /**
+ * Stages an archive build can fail at, from preparation through extraction.
+ * Kept as a union so a typo in a stage name is a type error, not a silent
+ * gap in the reports.
+ */
+export type ArchiveDiagnosticsStage =
+  "prepare" | "build" | "extract" | "select" | "write";
+
+/**
  * Wrap an error in a DiagnosticError carrying filesystem diagnostics, so the
  * failure report can say how many handles the process held and where the
  * bytes were headed. The shareable diagnostics name the target by basename;
@@ -88,7 +96,7 @@ export function targetFileSystem(targetPath: string): TargetFileSystem | null {
  */
 export function withArchiveDiagnostics(
   error: unknown,
-  stage: string,
+  stage: ArchiveDiagnosticsStage,
   targetPath: string,
   extra?: Record<string, unknown>,
   sensitive?: Record<string, unknown>,
@@ -110,8 +118,6 @@ export function withArchiveDiagnostics(
   return new DiagnosticError(
     err.message,
     diagnostics,
-    sensitive === undefined
-      ? { targetPath }
-      : { targetPath, ...sensitive },
+    sensitive === undefined ? { targetPath } : { targetPath, ...sensitive },
   );
 }

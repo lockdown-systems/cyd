@@ -1,6 +1,9 @@
 import CydAPIClient from "../../cyd-api-client";
 import type { DeviceInfo } from "./types";
-import { parsePackagedException } from "../../shared/diagnostics";
+import {
+  normalizeError,
+  parsePackagedException,
+} from "../../shared/diagnostics";
 
 // This function checks to see if there's a userEmail and deviceToken, and if so if the
 // deviceToken is valid. The email could still be there, even if the token is invalid.
@@ -233,7 +236,7 @@ export interface ErrorDetails {
 }
 
 export const formatErrorDetails = (error: unknown): ErrorDetails => {
-  const err = error instanceof Error ? error : new Error(String(error));
+  const err = normalizeError(error);
   const packaged = parsePackagedException(err.message);
   if (packaged) {
     return {
@@ -245,6 +248,16 @@ export const formatErrorDetails = (error: unknown): ErrorDetails => {
   }
   return { message: err.message, stack: err.stack };
 };
+
+/**
+ * The shareable diagnostics of a parsed error, as a report-data field: a
+ * `{ diagnostics }` object when there are any, nothing when there are not.
+ * Report builders spread it so `diagnostics` appears only when populated.
+ */
+export const diagnosticsField = (
+  details: ErrorDetails,
+): Record<string, unknown> =>
+  details.diagnostics ? { diagnostics: details.diagnostics } : {};
 
 // Breadcrumb helper functions for wizard pages
 // These create common breadcrumb button objects to reduce duplication

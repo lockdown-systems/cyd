@@ -1,7 +1,11 @@
 import type { XViewModel } from "../view_model";
 import { TimeoutError, URLChangedError } from "../../BaseViewModel";
 import { AutomationErrorType } from "../../../automation_errors";
-import { formatError, formatErrorDetails } from "../../../util";
+import {
+  diagnosticsField,
+  formatError,
+  formatErrorDetails,
+} from "../../../util";
 import { withRedirectContext } from "../redirect_context";
 import {
   indexTweetsHandleRateLimit,
@@ -164,7 +168,7 @@ export async function indexContentParsePage(
       errorType,
       {
         error: errorText || formatError(e as Error),
-        ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
+        ...diagnosticsField(details),
       },
       {
         latestResponseData: latestResponseData,

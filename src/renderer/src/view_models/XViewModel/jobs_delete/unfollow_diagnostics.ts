@@ -108,15 +108,14 @@ export async function unfollowStepDiagnostics(
   vm: XViewModel,
   step: UnfollowStep,
   selector: string,
-  elementFound?: boolean | null,
 ): Promise<UnfollowStepDiagnostics> {
-  let found = elementFound;
-  if (found === undefined) {
-    try {
-      found = (await vm.countSelectorsFound(selector)) > 0;
-    } catch {
-      found = null;
-    }
+  // Whether the selector still matched anything at the moment of failure;
+  // null when the check itself failed (e.g. webview gone).
+  let found: boolean | null;
+  try {
+    found = (await vm.countSelectorsFound(selector)) > 0;
+  } catch {
+    found = null;
   }
   const interstitial = await detectInterstitial(vm);
   return {

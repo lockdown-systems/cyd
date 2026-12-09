@@ -1,7 +1,11 @@
 import type { XViewModel } from "../view_model";
 import type { XTweetItemArchive } from "../../../../../shared_types";
 import { AutomationErrorType } from "../../../automation_errors";
-import { formatError, formatErrorDetails } from "../../../util";
+import {
+  diagnosticsField,
+  formatError,
+  formatErrorDetails,
+} from "../../../util";
 
 export async function archiveSaveTweet(
   vm: XViewModel,
@@ -74,7 +78,7 @@ export async function archiveSaveTweet(
         AutomationErrorType.x_runJob_archiveTweets_FailedToArchive,
         {
           error: errorText,
-          ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
+          ...diagnosticsField(details),
         },
         {
           tweetItem: tweetItem,

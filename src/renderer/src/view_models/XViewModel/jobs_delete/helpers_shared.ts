@@ -36,20 +36,25 @@ export async function deleteContentGetCookie(
 /**
  * What the last delete attempt saw, attached to the failure report so a
  * 5xx report can distinguish "X is down" from "you are rate limited" from
- * "X rejected this specific tweet". Contains keys and codes only, never
- * response bodies or tokens.
+ * "X rejected this specific tweet". The observation fields come straight
+ * from the mutation result; only the summary fields (status and attempt
+ * count) are added here. Contains keys and codes only, never response
+ * bodies or tokens.
  */
-export interface DeleteFailureDiagnostics {
+export type DeleteFailureDiagnostics = Pick<
+  XDeleteMutationResult,
+  | "rateLimitRemaining"
+  | "rateLimitReset"
+  | "retryAfter"
+  | "bodyKeys"
+  | "errorCodes"
+  | "networkError"
+> & {
+  /** HTTP status of the final attempt, or 0 if the fetch never got one. */
   statusCode: number;
   /** Total attempts made, including the first (not just retries). */
   attempts: number;
-  rateLimitRemaining: number | null;
-  rateLimitReset: number | null;
-  retryAfter: number | null;
-  bodyKeys: string[] | null;
-  errorCodes: number[] | null;
-  networkError: boolean;
-}
+};
 
 /**
  * Execute a delete operation with retry logic and rate limit handling

@@ -99,9 +99,13 @@ describe("serializeDiagnosticError / parsePackagedException", () => {
   });
 
   it("merges extra sensitive over the error's own, like diagnostics", () => {
-    const error = new DiagnosticError("boom", { stage: "write" }, {
-      targetPath: "/original/path",
-    });
+    const error = new DiagnosticError(
+      "boom",
+      { stage: "write" },
+      {
+        targetPath: "/original/path",
+      },
+    );
     const parsed = parsePackagedException(
       serializeDiagnosticError(error, undefined, {
         targetPath: "/override/path",
@@ -122,9 +126,13 @@ describe("serializeDiagnosticError / parsePackagedException", () => {
   });
 
   it("keeps sensitive out of the shareable diagnostics of the same error", () => {
-    const error = new DiagnosticError("boom", { stage: "capture" }, {
-      rawUrl: "https://x.com/secret",
-    });
+    const error = new DiagnosticError(
+      "boom",
+      { stage: "capture" },
+      {
+        rawUrl: "https://x.com/secret",
+      },
+    );
     const parsed = parsePackagedException(serializeDiagnosticError(error));
     expect(JSON.stringify(parsed?.diagnostics)).not.toContain("secret");
   });
@@ -163,9 +171,9 @@ describe("scrubUrlForReport", () => {
     expect(scrubUrlForReport("https://x.com/a?SECRETAUTHTOKEN")).toBe(
       "https://x.com/a?<redacted>",
     );
-    expect(scrubUrlForReport("https://x.com/a?code=TOKEN&SECRETAUTHTOKEN")).toBe(
-      "https://x.com/a?code=<redacted>&<redacted>",
-    );
+    expect(
+      scrubUrlForReport("https://x.com/a?code=TOKEN&SECRETAUTHTOKEN"),
+    ).toBe("https://x.com/a?code=<redacted>&<redacted>");
     expect(scrubUrlForReport("https://x.com/a?SECRETAUTHTOKEN&x=1")).toBe(
       "https://x.com/a?<redacted>&x=<redacted>",
     );
@@ -173,7 +181,9 @@ describe("scrubUrlForReport", () => {
 
   it("strips userinfo from scheme-less strings", () => {
     expect(scrubUrlForReport("user:secret@host/path")).toBe("host/path");
-    expect(scrubUrlForReport("user@host/path?x=1")).toBe("host/path?x=<redacted>");
+    expect(scrubUrlForReport("user@host/path?x=1")).toBe(
+      "host/path?x=<redacted>",
+    );
   });
 
   it("does not mangle paths that merely contain an @ after a slash", () => {

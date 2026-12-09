@@ -1,5 +1,8 @@
 import type Database from "better-sqlite3";
-import { sanitizeDiagnosticString } from "../shared/diagnostics";
+import {
+  normalizeError,
+  sanitizeDiagnosticString,
+} from "../shared/diagnostics";
 
 /**
  * Run an integrity check on an account database. `quick_check` (the
@@ -26,8 +29,7 @@ export function checkIntegrity(
     const value = first ? Object.values(first)[0] : "unknown";
     return sanitizeDiagnosticString(String(value ?? "unknown"));
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : String(error ?? "unknown");
+    const message = normalizeError(error).message;
     return `check failed: ${sanitizeDiagnosticString(message)}`;
   }
 }

@@ -6,6 +6,7 @@ import log from "electron-log/main";
 
 import { packageExceptionForReport, getAccountDataPath } from "./util";
 import { Account, ArchiveInfo, emptyArchiveInfo } from "./shared_types";
+import { normalizeError } from "./shared/diagnostics";
 import { getAccount } from "./database";
 
 import mhtml2html from "mhtml2html";
@@ -39,7 +40,15 @@ export const defineIPCArchive = () => {
       outputPath: string,
       basename: string,
     ): Promise<boolean> => {
-      let stage = "resolve-webcontents";
+      // Stages of the savePage handler, in order; the failure report says
+      // which one gave out.
+      type SavePageStage =
+        | "resolve-webcontents"
+        | "capture"
+        | "read-mhtml"
+        | "convert"
+        | "write-html";
+      let stage: SavePageStage = "resolve-webcontents";
       let wc: ReturnType<typeof webContents.fromId> | undefined;
       const safe = <T>(fn: () => T): T | null => {
         try {
@@ -75,9 +84,7 @@ export const defineIPCArchive = () => {
         return out;
       };
       const fail = (error: unknown): never => {
-        const err = (
-          error instanceof Error ? error : new Error(String(error))
-        ) as NodeJS.ErrnoException;
+        const err = normalizeError(error) as NodeJS.ErrnoException;
         log.error(`archive:savePage failed at stage ${stage}:`, err);
         throw new Error(
           packageExceptionForReport(

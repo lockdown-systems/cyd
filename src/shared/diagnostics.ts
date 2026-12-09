@@ -137,10 +137,7 @@ export function scrubUrlForReport(
     scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#]*/g, "$1=<redacted>");
     // Redact parameters with no "=" at all (e.g. ?SECRETTOKEN): they are
     // values without names, and values never survive.
-    scrubbed = scrubbed.replace(
-      /([?&])[^\s?&=]+(?=[&#]|$)/g,
-      "$1<redacted>",
-    );
+    scrubbed = scrubbed.replace(/([?&])[^\s?&=]+(?=[&#]|$)/g, "$1<redacted>");
   }
   // Drop the fragment entirely; it routinely carries tokens.
   const hashIndex = scrubbed.indexOf("#");

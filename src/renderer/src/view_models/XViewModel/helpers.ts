@@ -1,6 +1,6 @@
 import type { XViewModel } from "./view_model";
 import { AutomationErrorType } from "../../automation_errors";
-import { formatError, formatErrorDetails } from "../../util";
+import { diagnosticsField, formatError, formatErrorDetails } from "../../util";
 import * as AuthOps from "./auth";
 
 export async function syncProgress(vm: XViewModel): Promise<void> {
@@ -108,7 +108,7 @@ export async function runJobArchiveBuild(
       AutomationErrorType.x_runJob_archiveBuild_ArchiveBuildError,
       {
         error: formatError(e as Error),
-        ...(details.diagnostics ? { diagnostics: details.diagnostics } : {}),
+        ...diagnosticsField(details),
       },
       null,
       false,

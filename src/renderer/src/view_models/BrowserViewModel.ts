@@ -6,7 +6,10 @@ import {
   TimeoutError,
   URLChangedError,
 } from "./automation_failures";
-import { sanitizeDiagnosticString } from "../../../shared/diagnostics";
+import {
+  normalizeError,
+  sanitizeDiagnosticString,
+} from "../../../shared/diagnostics";
 
 const DEFAULT_TIMEOUT = 30000;
 
@@ -78,8 +81,7 @@ export class BrowserViewModel extends BaseViewModel {
           screenshotDataURL = (await webview.capturePage()).toDataURL();
         } catch (error) {
           // The report goes out without the screenshot, with a note about why.
-          const message =
-            error instanceof Error ? error.message : String(error ?? "unknown");
+          const message = normalizeError(error).message;
           captureError = sanitizeDiagnosticString(message);
           this.log("errorReportPageContext", [
             "capturePage failed",

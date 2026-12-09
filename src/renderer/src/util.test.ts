@@ -36,9 +36,13 @@ describe("formatErrorDetails", () => {
 describe("formatError", () => {
   it("appends diagnostics but never the sensitive payload", () => {
     const packaged = serializeDiagnosticError(
-      new DiagnosticError("write failed", { stage: "write-html" }, {
-        targetPath: "/Users/alice/Cyd/archive.js",
-      }),
+      new DiagnosticError(
+        "write failed",
+        { stage: "write-html" },
+        {
+          targetPath: "/Users/alice/Cyd/archive.js",
+        },
+      ),
     );
     const text = formatError(
       new Error(`Error invoking remote method 'X:archiveBuild': ${packaged}`),
