@@ -3,6 +3,7 @@ import { InternetDownError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
 import { formatError } from "../../util";
 import { buildCertFailureFields } from "../../cert_diagnostics";
+import { urlHostForReport } from "../../../../shared/diagnostics";
 import { emptyXRateLimitInfo } from "../../../../shared_types";
 
 export async function waitForRateLimit(vm: XViewModel): Promise<void> {
@@ -66,8 +67,33 @@ export async function loadURLWithRateLimit(
     // Did the URL change?
     if (!redirectOk) {
       vm.log("loadURLWithRateLimit", "checking if URL changed");
-      const newURL = new URL(vm.webview?.getURL() || "");
-      const originalURL = new URL(url);
+      let newURL: URL;
+      let originalURL: URL;
+      try {
+        newURL = new URL(vm.webview?.getURL() || "");
+        originalURL = new URL(url);
+      } catch (e) {
+        // The webview URL can be empty or unparseable (detached webview,
+        // mid-navigation). That is a load failure, not a redirect: report
+        // it with the shareable identity of the URLs — the full strings
+        // belong to the sensitive bucket — and stop instead of proceeding
+        // blind.
+        await vm.error(
+          AutomationErrorType.x_loadURLError,
+          {
+            error: formatError(e as Error),
+            requestedURLHost: urlHostForReport(url),
+            currentURLHost: urlHostForReport(vm.webview?.getURL() || ""),
+          },
+          {
+            currentURL: vm.webview?.getURL(),
+            requestedURL: url,
+          },
+          false,
+          e,
+        );
+        break;
+      }
       // Check if the URL has changed, ignoring query strings
       // e.g. a change from https://x.com/login to https://x.com/login?mx=2 is ok
       if (

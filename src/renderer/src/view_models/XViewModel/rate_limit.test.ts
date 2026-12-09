@@ -78,6 +78,44 @@ describe("rate_limit.ts", () => {
     vi.clearAllMocks();
   });
 
+  describe("loadURLWithRateLimit URL-change check", () => {
+    it("reports and stops when the webview URL cannot be parsed", async () => {
+      // A detached/mid-navigation webview hands back an empty URL string,
+      // which `new URL` rejects.
+      currentURL = "";
+      mockVM.loadURL = vi.fn().mockResolvedValue(undefined);
+
+      await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/settings",
+      );
+
+      expect(mockVM.error).toHaveBeenCalledTimes(1);
+      const [errorType, errorReportData, sensitiveContextData] = vi.mocked(
+        mockVM.error!,
+      ).mock.calls[0];
+      expect(errorType).toBe(AutomationErrorType.x_loadURLError);
+      // Shareable report data carries the hosts only...
+      expect(errorReportData.requestedURLHost).toBe("https://x.com");
+      expect(errorReportData.currentURLHost).toBeNull();
+      expect(JSON.stringify(errorReportData)).not.toContain("settings");
+      // ...the full strings ride the sensitive bucket.
+      expect(sensitiveContextData.requestedURL).toBe("https://x.com/settings");
+      expect(sensitiveContextData.currentURL).toBe("");
+    });
+
+    it("does not report a URL change when both URLs parse", async () => {
+      currentURL = "https://x.com/home";
+
+      await RateLimit.loadURLWithRateLimit(
+        mockVM as XViewModel,
+        "https://x.com/home",
+      );
+
+      expect(mockVM.error).not.toHaveBeenCalled();
+    });
+  });
+
   describe("waitForRateLimit", () => {
     it("should calculate wait time from rateLimitReset", async () => {
       const futureTime = Math.floor(Date.now() / 1000) + 300; // 5 minutes in the future
