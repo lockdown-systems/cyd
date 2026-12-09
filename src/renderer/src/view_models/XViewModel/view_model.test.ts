@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { WebviewTag } from "electron";
+import { mockDeleteMutationResult } from "./test_util";
 import { XViewModel } from "./view_model";
 import { State } from "./types";
 import * as AuthOps from "./auth";
@@ -909,7 +910,9 @@ describe("XViewModel", () => {
       // Test a few delegation methods as smoke tests
 
       // graphqlDelete
-      vi.mocked(GraphQLOps.graphqlDelete).mockResolvedValue(200);
+      vi.mocked(GraphQLOps.graphqlDelete).mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
       const result1 = await vm.graphqlDelete("ct0", "url", "referrer", "body");
       expect(GraphQLOps.graphqlDelete).toHaveBeenCalledWith(
         vm,
@@ -918,7 +921,7 @@ describe("XViewModel", () => {
         "referrer",
         "body",
       );
-      expect(result1).toBe(200);
+      expect(result1).toEqual(mockDeleteMutationResult(200));
 
       // waitForRateLimit
       vi.mocked(RateLimitOps.waitForRateLimit).mockResolvedValue(undefined);

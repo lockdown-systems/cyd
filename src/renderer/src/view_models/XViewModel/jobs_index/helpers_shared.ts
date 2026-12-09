@@ -1,7 +1,11 @@
 import type { XViewModel } from "../view_model";
 import { TimeoutError, URLChangedError } from "../../BaseViewModel";
 import { AutomationErrorType } from "../../../automation_errors";
-import { formatError } from "../../../util";
+import {
+  diagnosticsField,
+  formatError,
+  formatErrorDetails,
+} from "../../../util";
 import { withRedirectContext } from "../redirect_context";
 import {
   indexTweetsHandleRateLimit,
@@ -156,15 +160,22 @@ export async function indexContentParsePage(
     const latestResponseData = await window.electron.X.getLatestResponseData(
       vm.account.id,
     );
+    const details = formatErrorDetails(e);
+    const errorText = [details.message, details.stack]
+      .filter(Boolean)
+      .join("\n\n");
     await vm.error(
       errorType,
       {
-        error: formatError(e as Error),
+        error: errorText || formatError(e as Error),
+        ...diagnosticsField(details),
       },
       {
         latestResponseData: latestResponseData,
         currentURL: vm.webview?.getURL(),
       },
+      false,
+      e,
     );
     return { success: false, errorTriggered: true };
   }

@@ -59,6 +59,7 @@ import * as Jobs from "./controller/jobs";
 import * as Account from "./controller/account";
 import { fetchTweetsWithMediaAndURLsFromDB } from "./controller/fetchTweetsWithMediaAndURLs";
 import { migrations } from "./controller/migrations";
+import { checkIntegrity } from "../database/integrity";
 import { BlueskyService } from "./controller/bluesky/BlueskyService";
 import { sweepLegacyOAuthCredentials } from "../credentials";
 import { migrateAccountBlueskyOAuthCredentials } from "../bluesky_oauth";
@@ -78,6 +79,18 @@ export class XAccountController extends BaseAccountController<XProgress> {
   // rotation. In memory for this session only: no persistence, no
   // invalidation.
   private observedGraphqlQueryIDs: Record<string, string> = {};
+
+  // Result of the last `PRAGMA quick_check` run when the database was
+  // opened ("ok", or SQLite's complaint). Attached to archive-build failure
+  // reports — alongside a full integrity_check run at failure time — so
+  // "database disk image is malformed" reports arrive with the check's own
+  // verdict attached.
+  private dbIntegrity: string | null = null;
+
+  /** The last quick_check result, or null if the database was never opened. */
+  getDbIntegrity(): string | null {
+    return this.dbIntegrity;
+  }
 
   private blueskyService: BlueskyService | null = null;
 
@@ -231,6 +244,19 @@ export class XAccountController extends BaseAccountController<XProgress> {
     log.info(`XAccountController.initDB: dbPath=${dbPath}`);
     this.db = new Database(dbPath, {});
     this.db.pragma("journal_mode = WAL");
+
+    // Surface a corrupt database at open time instead of at the first query
+    // that trips over it. The result rides along on archive-build failure
+    // reports; it never blocks opening the database. quick_check is the
+    // cheap variant (it stops at the first problem); the full
+    // integrity_check runs only when an archive build actually fails.
+    this.dbIntegrity = checkIntegrity(this.db);
+    if (this.dbIntegrity !== "ok") {
+      log.error(
+        `XAccountController.initDB: quick_check reported: ${this.dbIntegrity}`,
+      );
+    }
+
     runMigrations(this.db, migrations);
 
     // Older versions stored the X-to-Bluesky OAuth state and session in this

@@ -1,4 +1,5 @@
 import type { XViewModel } from "../view_model";
+import type { XDeleteMutationResult } from "../graphql";
 
 // The GraphQL mutations the delete jobs issue, keyed by operation name. Each
 // carries the identifier X rotates whenever it redeploys, and the referrer its
@@ -59,14 +60,15 @@ export function resolveXDeleteOperation(
 
 /**
  * Issue one delete mutation
- * @returns HTTP status code
+ * @returns What the page saw: status, rate-limit headers, and the shape of
+ *   the response body. See XDeleteMutationResult.
  */
 export async function sendXDeleteMutation(
   vm: XViewModel,
   ct0: string,
   name: XDeleteOperationName,
   variables: Record<string, unknown>,
-): Promise<number> {
+): Promise<XDeleteMutationResult> {
   const operation = resolveXDeleteOperation(
     name,
     vm.account.xAccount?.username || "",

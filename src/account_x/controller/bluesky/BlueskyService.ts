@@ -19,6 +19,7 @@ import {
   XRateLimitInfo,
   XTweetItem,
 } from "../../../shared_types";
+import { parseUrlWithDiagnostics } from "../../../url_diagnostics";
 import { exec, Sqlite3Count } from "../../../database";
 import {
   BLUESKY_DID_CONFIG_KEY,
@@ -368,7 +369,10 @@ export class BlueskyService {
     if (tweet.isQuote && tweet.quotedTweet) {
       // Parse the quoted tweet URL to see if it's a self-quote
       // URL looks like: https://twitter.com/{username}/status/{tweetID}
-      const quotedTweetURL = new URL(tweet.quotedTweet);
+      const quotedTweetURL = parseUrlWithDiagnostics(
+        tweet.quotedTweet,
+        "BlueskyService.quotedTweet",
+      );
       const quotedTweetUsername = quotedTweetURL.pathname.split("/")[1];
       const quotedTweetID = quotedTweetURL.pathname.split("/")[3];
 

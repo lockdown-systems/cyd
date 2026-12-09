@@ -566,6 +566,25 @@ describe("jobs_index.ts", () => {
 
       expect(vm.finishJob).toHaveBeenCalledWith(3);
     });
+
+    it("continues archiving remaining tweets when one savePage fails", async () => {
+      mockElectron.X.archiveTweetsStart.mockResolvedValue(mockArchiveData);
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      // The first tweet's capture fails; the second must still be archived.
+      // A single page failure no longer aborts the whole archive job.
+      mockElectron.archive.savePage
+        .mockRejectedValueOnce(new Error("capture failed"))
+        .mockResolvedValueOnce(true);
+
+      await IndexJobs.runJobArchiveTweets(vm, 0);
+
+      expect(mockElectron.archive.savePage).toHaveBeenCalledTimes(2);
+      expect(vm.loadURLWithRateLimit).toHaveBeenCalledWith(
+        "https://x.com/test/status/2",
+      );
+      expect(vm.error).toHaveBeenCalledTimes(1);
+      expect(vm.finishJob).toHaveBeenCalledWith(0);
+    });
   });
 
   describe("runJobIndexLikes", () => {

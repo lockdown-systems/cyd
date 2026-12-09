@@ -66,11 +66,72 @@ describe("graphql.ts", () => {
         '{"test":"body"}',
       );
 
-      expect(result).toBe(200);
+      expect(result.status).toBe(200);
       expect(mockVM.log).toHaveBeenCalledWith("graphqlDelete", [
         "https://api.x.com/graphql/test",
         '{"test":"body"}',
       ]);
+    });
+
+    it("should capture rate-limit headers and body shape from the response", async () => {
+      mockWebview.executeJavaScript.mockResolvedValue({
+        status: 503,
+        rateLimitRemaining: 0,
+        rateLimitReset: 1893456000,
+        retryAfter: 120,
+        bodyKeys: ["errors"],
+        errorCodes: [131],
+        networkError: false,
+      });
+
+      const result = await GraphQL.graphqlDelete(
+        mockVM as XViewModel,
+        "test-ct0-token",
+        "https://api.x.com/graphql/test",
+        "https://x.com/home",
+        '{"test":"body"}',
+      );
+
+      expect(result).toEqual({
+        status: 503,
+        rateLimitRemaining: 0,
+        rateLimitReset: 1893456000,
+        retryAfter: 120,
+        bodyKeys: ["errors"],
+        errorCodes: [131],
+        networkError: false,
+      });
+
+      // The injected script must read the rate-limit headers and never
+      // return the response body itself
+      const jsCode = mockWebview.executeJavaScript.mock.calls[0][0];
+      expect(jsCode).toContain("x-rate-limit-remaining");
+      expect(jsCode).toContain("x-rate-limit-reset");
+      expect(jsCode).toContain("retry-after");
+      expect(jsCode).not.toContain("console.log(await response.text())");
+    });
+
+    it("should drop junk smuggled into bodyKeys and errorCodes", async () => {
+      mockWebview.executeJavaScript.mockResolvedValue({
+        status: 503,
+        rateLimitRemaining: null,
+        rateLimitReset: null,
+        retryAfter: null,
+        bodyKeys: ["errors", 42 as unknown as string, "x".repeat(500)],
+        errorCodes: ["nope" as unknown as number, 131],
+        networkError: false,
+      });
+
+      const result = await GraphQL.graphqlDelete(
+        mockVM as XViewModel,
+        "token",
+        "https://api.x.com/graphql/test",
+        "https://x.com/",
+        "{}",
+      );
+
+      expect(result.bodyKeys).toEqual(["errors", "x".repeat(80)]);
+      expect(result.errorCodes).toEqual([131]);
     });
 
     it("should include correct headers in request", async () => {
@@ -119,7 +180,8 @@ describe("graphql.ts", () => {
         "{}",
       );
 
-      expect(result).toBe(0);
+      expect(result.networkError).toBe(true);
+      expect(result.status).toBe(0);
     });
 
     it("should include body in request", async () => {

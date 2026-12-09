@@ -128,6 +128,75 @@ describe("helpers_archive.ts", () => {
       expect(mockElectron.X.archiveTweet).toHaveBeenCalledWith(1, "123");
     });
 
+    it("reports stage diagnostics when savePage rejects", async () => {
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      // What the renderer actually sees: Electron wraps handler rejections in
+      // `Error invoking remote method '<channel>': <original message>`
+      const packaged = `Error invoking remote method 'archive:savePage': ${JSON.stringify(
+        {
+          message: "Current display surface not available for capture",
+          name: "Error",
+          stack: "Error: display surface\n    at savePage",
+          diagnostics: {
+            stage: "capture",
+            code: null,
+            errno: null,
+            syscall: null,
+            basename: "tweet_123",
+            webContentsFound: true,
+            windowVisible: false,
+            windowFocused: false,
+          },
+        },
+      )}`;
+      mockElectron.archive.savePage.mockRejectedValueOnce(new Error(packaged));
+
+      const result = await IndexHelpers.archiveSaveTweet(
+        vm,
+        "/output/path",
+        mockTweetItem,
+      );
+
+      expect(result).toBe(false);
+      expect(vm.error).toHaveBeenCalledWith(
+        "x_runJob_archiveTweets_FailedToArchive",
+        expect.objectContaining({
+          diagnostics: expect.objectContaining({
+            stage: "capture",
+            windowVisible: false,
+          }),
+        }),
+        expect.objectContaining({ currentURL: expect.any(String) }),
+        true,
+        expect.any(Error),
+      );
+    });
+
+    it("keeps the archive job alive: reports and returns false instead of throwing", async () => {
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      mockElectron.archive.savePage.mockRejectedValueOnce(
+        new Error("Error invoking remote method 'archive:savePage': oops"),
+      );
+
+      const result = await IndexHelpers.archiveSaveTweet(
+        vm,
+        "/output/path",
+        mockTweetItem,
+      );
+
+      // The runJobArchiveTweets loop logs a false return and moves on to
+      // the next tweet; before this change a savePage rejection aborted
+      // the whole job.
+      expect(result).toBe(false);
+      expect(vm.error).toHaveBeenCalledTimes(1);
+      const call = vi.mocked(vm.error).mock.calls[0];
+      // allowContinue: the report is filed, but the job keeps going.
+      expect(call[3]).toBe(true);
+      // The raw error rides along so BaseViewModel can merge its
+      // sensitive payload (full paths) into sensitiveContextData.
+      expect(call[4]).toBeInstanceOf(Error);
+    });
+
     it("should handle errors when updating database", async () => {
       mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
       mockElectron.X.archiveTweet.mockRejectedValue(

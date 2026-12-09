@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { XTweetRow, XUserRow, XConversationRow, XMessageRow } from "./types";
 import { writeJSONArray, writeJSONObject, removeItems } from "../util";
 import { exec } from "../database";
+import { withArchiveDiagnostics } from "../fs_diagnostics";
 
 import {
   XArchive,
@@ -166,67 +167,102 @@ export const selectMessages = (db: Database.Database): Message[] => {
   return messages;
 };
 
-export const saveArchive = (
+export const saveArchive = async (
   db: Database.Database,
   appVersion: string,
   username: string,
   filename: string,
-) => {
-  // Build the XArchive object
-  const xArchive: XArchive = {
-    appVersion,
-    username,
-    createdAt: new Date().toISOString(),
-    tweets: selectTweets(
-      db,
-      "tweet.text NOT LIKE ? AND tweet.isLiked = ? AND tweet.username = ?",
-      ["RT @%", 0, username],
-    ),
-    retweets: selectTweets(db, "tweet.text LIKE ?", ["RT @%"]),
-    likes: selectTweets(db, "tweet.isLiked = ?", [1]),
-    bookmarks: selectTweets(db, "tweet.isBookmarked = ?", [1]),
-    users: selectUsers(db),
-    conversations: selectConversations(db),
-    messages: selectMessages(db),
-  };
-
-  // Save it to disk using streaming
-  const streamWriter = fs.createWriteStream(filename);
+): Promise<void> => {
+  let xArchive: XArchive;
   try {
-    // Write the window.archiveData prefix
-    streamWriter.write("window.archiveData=");
-
-    // Write the archive metadata
-    streamWriter.write("{\n");
-    streamWriter.write(
-      `  "appVersion": ${JSON.stringify(xArchive.appVersion)},\n`,
-    );
-    streamWriter.write(`  "username": ${JSON.stringify(xArchive.username)},\n`);
-    streamWriter.write(
-      `  "createdAt": ${JSON.stringify(xArchive.createdAt)},\n`,
-    );
-
-    // Write each array separately using a streaming approach in case the arrays are large
-    writeJSONArray(streamWriter, xArchive.tweets, "tweets");
-    streamWriter.write(",\n");
-    writeJSONArray(streamWriter, xArchive.retweets, "retweets");
-    streamWriter.write(",\n");
-    writeJSONArray(streamWriter, xArchive.likes, "likes");
-    streamWriter.write(",\n");
-    writeJSONArray(streamWriter, xArchive.bookmarks, "bookmarks");
-    streamWriter.write(",\n");
-    writeJSONObject(streamWriter, xArchive.users, "users");
-    streamWriter.write(",\n");
-    writeJSONArray(streamWriter, xArchive.conversations, "conversations");
-    streamWriter.write(",\n");
-    writeJSONArray(streamWriter, xArchive.messages, "messages");
-
-    // Close the object
-    streamWriter.write("};");
-
-    streamWriter.end();
+    // Build the XArchive object
+    xArchive = {
+      appVersion,
+      username,
+      createdAt: new Date().toISOString(),
+      tweets: selectTweets(
+        db,
+        "tweet.text NOT LIKE ? AND tweet.isLiked = ? AND tweet.username = ?",
+        ["RT @%", 0, username],
+      ),
+      retweets: selectTweets(db, "tweet.text LIKE ?", ["RT @%"]),
+      likes: selectTweets(db, "tweet.isLiked = ?", [1]),
+      bookmarks: selectTweets(db, "tweet.isBookmarked = ?", [1]),
+      users: selectUsers(db),
+      conversations: selectConversations(db),
+      messages: selectMessages(db),
+    };
   } catch (error) {
-    streamWriter.end();
-    throw error;
+    throw withArchiveDiagnostics(error, "select", filename);
   }
+
+  // Save it to disk using streaming, resolving only once the stream has
+  // finished flushing: a failure mid-stream must fail the build, not
+  // surface later as a corrupt archive.
+  await streamArchive(xArchive, filename);
+};
+
+const streamArchive = async (
+  xArchive: XArchive,
+  filename: string,
+): Promise<void> => {
+  return new Promise<void>((resolve, reject) => {
+    const streamWriter = fs.createWriteStream(filename);
+    let settled = false;
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      streamWriter.destroy();
+      reject(withArchiveDiagnostics(error, "write", filename));
+    };
+
+    streamWriter.on("error", fail);
+    streamWriter.on("finish", () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    });
+
+    try {
+      // Write the window.archiveData prefix
+      streamWriter.write("window.archiveData=");
+
+      // Write the archive metadata
+      streamWriter.write("{\n");
+      streamWriter.write(
+        `  "appVersion": ${JSON.stringify(xArchive.appVersion)},\n`,
+      );
+      streamWriter.write(
+        `  "username": ${JSON.stringify(xArchive.username)},\n`,
+      );
+      streamWriter.write(
+        `  "createdAt": ${JSON.stringify(xArchive.createdAt)},\n`,
+      );
+
+      // Write each array separately using a streaming approach in case the arrays are large
+      writeJSONArray(streamWriter, xArchive.tweets, "tweets");
+      streamWriter.write(",\n");
+      writeJSONArray(streamWriter, xArchive.retweets, "retweets");
+      streamWriter.write(",\n");
+      writeJSONArray(streamWriter, xArchive.likes, "likes");
+      streamWriter.write(",\n");
+      writeJSONArray(streamWriter, xArchive.bookmarks, "bookmarks");
+      streamWriter.write(",\n");
+      writeJSONObject(streamWriter, xArchive.users, "users");
+      streamWriter.write(",\n");
+      writeJSONArray(streamWriter, xArchive.conversations, "conversations");
+      streamWriter.write(",\n");
+      writeJSONArray(streamWriter, xArchive.messages, "messages");
+
+      // Close the object
+      streamWriter.write("};");
+
+      streamWriter.end();
+    } catch (error) {
+      fail(error);
+    }
+  });
 };

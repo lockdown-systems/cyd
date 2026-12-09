@@ -3,6 +3,7 @@ import { XDeleteTweetsStartResponse } from "../../../../../shared_types";
 import { AutomationErrorType } from "../../../automation_errors";
 import { formatError } from "../../../util";
 import { sendXDeleteMutation } from "./operations";
+import type { XDeleteMutationResult } from "../graphql";
 
 /**
  * Load the list of tweets to delete from the database
@@ -30,13 +31,13 @@ export async function deleteTweetsLoadList(
 
 /**
  * Delete a single tweet via GraphQL API
- * @returns HTTP status code
+ * @returns What the page saw (status, rate-limit headers, body shape)
  */
 export async function deleteTweetItem(
   vm: XViewModel,
   ct0: string,
   tweetId: string,
-): Promise<number> {
+): Promise<XDeleteMutationResult> {
   return await sendXDeleteMutation(vm, ct0, "DeleteTweet", {
     tweet_id: tweetId,
     dark_request: false,
@@ -50,14 +51,14 @@ export async function deleteTweetItem(
  * itself. A repost saved before Cyd recorded that identifier only carries its
  * own, so it is deleted the way Cyd has always deleted one.
  *
- * @returns HTTP status code
+ * @returns What the page saw (status, rate-limit headers, body shape)
  */
 export async function deleteRetweetItem(
   vm: XViewModel,
   ct0: string,
   retweetId: string,
   repostedTweetId: string | null,
-): Promise<number> {
+): Promise<XDeleteMutationResult> {
   if (!repostedTweetId) {
     return await deleteTweetItem(vm, ct0, retweetId);
   }

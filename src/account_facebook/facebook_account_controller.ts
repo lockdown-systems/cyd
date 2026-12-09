@@ -6,6 +6,7 @@ import log from "electron-log/main";
 import Database from "better-sqlite3";
 
 import { getAccountDataPath } from "../util";
+import { parseUrlWithDiagnostics } from "../url_diagnostics";
 import {
   FacebookAccount,
   FacebookJob,
@@ -83,7 +84,10 @@ export class FacebookAccountController extends BaseAccountController<FacebookPro
     // Wrap in try-catch because this runs in a webRequest callback (restricted context)
     try {
       if (details.requestHeaders) {
-        const hostname = new URL(details.url).hostname;
+        const hostname = parseUrlWithDiagnostics(
+          details.url,
+          "Facebook.handleCookieTracking",
+        ).hostname;
         const cookieHeader = details.requestHeaders["Cookie"];
         if (cookieHeader) {
           const cookies = cookieHeader.split(";");

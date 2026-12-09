@@ -21,6 +21,7 @@ import mime from "mime-types";
 import electronSquirrelStartup from "electron-squirrel-startup";
 
 import * as database from "./database";
+import { parseUrlWithDiagnostics } from "./url_diagnostics";
 import { getRecentCertDiagnostics } from "./cert_diagnostics";
 import { defineIPCX } from "./account_x";
 import { defineIPCFacebook } from "./account_facebook";
@@ -106,7 +107,14 @@ const openCydURL = async (cydURL: string) => {
     return;
   }
 
-  const url = new URL(cydURL);
+  let url: URL;
+  try {
+    url = parseUrlWithDiagnostics(cydURL, "main.openCydURL");
+  } catch (error) {
+    // A malformed cyd:// URL must not take down the app or drop the callback
+    log.error("Ignoring unparseable Cyd URL", error);
+    return;
+  }
   // The query string can carry an OAuth authorization code, which is an
   // account-control credential, so only the path is ever logged or shown.
   //

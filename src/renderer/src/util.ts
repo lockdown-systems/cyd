@@ -1,5 +1,9 @@
 import CydAPIClient from "../../cyd-api-client";
 import type { DeviceInfo } from "./types";
+import {
+  normalizeError,
+  parsePackagedException,
+} from "../../shared/diagnostics";
 
 // This function checks to see if there's a userEmail and deviceToken, and if so if the
 // deviceToken is valid. The email could still be there, even if the token is invalid.
@@ -200,10 +204,60 @@ export const clearJobsType = (accountID: number): void => {
   localStorage.removeItem(`jobsType-${accountID}`);
 };
 
-// Format an error to include the message and stack trace
+// Format an error to include the message and stack trace. When the error
+// carries structured diagnostics (a packaged IPC exception or a
+// DiagnosticError), they are appended as JSON so reports built with
+// formatError alone still see them. The error's `sensitive` payload is
+// deliberately NOT included: report text is always submitted, and the
+// sensitive bucket must only reach sensitiveContextData (via
+// formatErrorDetails + BaseViewModel.error).
 export const formatError = (error: Error): string => {
-  return `${error.message}\n\n${error.stack}`;
+  const details = formatErrorDetails(error);
+  const lines = [details.message];
+  if (details.stack) {
+    lines.push("", details.stack);
+  }
+  if (details.diagnostics) {
+    lines.push("", `diagnostics: ${JSON.stringify(details.diagnostics)}`);
+  }
+  return lines.join("\n");
 };
+
+// Structured view of an error that crossed the IPC boundary. The main
+// process packs errors as a JSON string in `message` (serializeDiagnosticError
+// in src/shared/diagnostics.ts); this parses that back out. Falls back to the
+// raw error for anything else.
+export interface ErrorDetails {
+  message: string;
+  stack?: string;
+  diagnostics?: Record<string, unknown>;
+  /** Private bucket (full URLs/paths): for sensitiveContextData only. */
+  sensitive?: Record<string, unknown>;
+}
+
+export const formatErrorDetails = (error: unknown): ErrorDetails => {
+  const err = normalizeError(error);
+  const packaged = parsePackagedException(err.message);
+  if (packaged) {
+    return {
+      message: packaged.message,
+      stack: packaged.stack ?? err.stack,
+      ...(packaged.diagnostics ? { diagnostics: packaged.diagnostics } : {}),
+      ...(packaged.sensitive ? { sensitive: packaged.sensitive } : {}),
+    };
+  }
+  return { message: err.message, stack: err.stack };
+};
+
+/**
+ * The shareable diagnostics of a parsed error, as a report-data field: a
+ * `{ diagnostics }` object when there are any, nothing when there are not.
+ * Report builders spread it so `diagnostics` appears only when populated.
+ */
+export const diagnosticsField = (
+  details: ErrorDetails,
+): Record<string, unknown> =>
+  details.diagnostics ? { diagnostics: details.diagnostics } : {};
 
 // Breadcrumb helper functions for wizard pages
 // These create common breadcrumb button objects to reduce duplication

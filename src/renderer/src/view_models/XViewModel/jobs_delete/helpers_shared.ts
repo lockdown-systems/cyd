@@ -1,6 +1,7 @@
 import type { XViewModel } from "../view_model";
 import { AutomationErrorType } from "../../../automation_errors";
 import { formatError } from "../../../util";
+import type { XDeleteMutationResult } from "../graphql";
 
 // The Following button on a followed account. X names it
 // data-testid="<userID>-unfollow", one per account on the following list, so
@@ -33,15 +34,45 @@ export async function deleteContentGetCookie(
 }
 
 /**
+ * What the last delete attempt saw, attached to the failure report so a
+ * 5xx report can distinguish "X is down" from "you are rate limited" from
+ * "X rejected this specific tweet". The observation fields come straight
+ * from the mutation result; only the summary fields (status and attempt
+ * count) are added here. Contains keys and codes only, never response
+ * bodies or tokens.
+ */
+export type DeleteFailureDiagnostics = Pick<
+  XDeleteMutationResult,
+  | "rateLimitRemaining"
+  | "rateLimitReset"
+  | "retryAfter"
+  | "bodyKeys"
+  | "errorCodes"
+  | "networkError"
+> & {
+  /** HTTP status of the final attempt, or 0 if the fetch never got one. */
+  statusCode: number;
+  /** Total attempts made, including the first (not just retries). */
+  attempts: number;
+};
+
+/**
  * Execute a delete operation with retry logic and rate limit handling
- * @returns Object with success flag and final status code
+ * @returns Object with success flag, final status code, and diagnostics from
+ *   the final attempt
  */
 export async function deleteContentRetryLoop(
   vm: XViewModel,
-  deleteFunction: () => Promise<number>,
-): Promise<{ success: boolean; statusCode: number }> {
+  deleteFunction: () => Promise<XDeleteMutationResult>,
+): Promise<{
+  success: boolean;
+  statusCode: number;
+  diagnostics: DeleteFailureDiagnostics;
+}> {
   let success = false;
   let statusCode = 0;
+  let attempts = 0;
+  let lastResult: XDeleteMutationResult | null = null;
 
   for (let tries = 0; tries < 3; tries++) {
     // Pause if the previous delete left little quota in the window
@@ -50,7 +81,10 @@ export async function deleteContentRetryLoop(
       await vm.waitForRateLimit();
     }
 
-    statusCode = await deleteFunction();
+    const result = await deleteFunction();
+    attempts += 1;
+    lastResult = result;
+    statusCode = result.status;
 
     if (statusCode === 200) {
       success = true;
@@ -72,7 +106,20 @@ export async function deleteContentRetryLoop(
     }
   }
 
-  return { success, statusCode };
+  return {
+    success,
+    statusCode,
+    diagnostics: {
+      statusCode,
+      attempts,
+      rateLimitRemaining: lastResult?.rateLimitRemaining ?? null,
+      rateLimitReset: lastResult?.rateLimitReset ?? null,
+      retryAfter: lastResult?.retryAfter ?? null,
+      bodyKeys: lastResult?.bodyKeys ?? null,
+      errorCodes: lastResult?.errorCodes ?? null,
+      networkError: lastResult?.networkError ?? statusCode === 0,
+    },
+  };
 }
 
 /**
@@ -111,15 +158,13 @@ export async function deleteContentUpdateDatabase(
 export async function deleteContentHandleFailure(
   vm: XViewModel,
   errorType: AutomationErrorType,
-  statusCode: number,
+  diagnostics: DeleteFailureDiagnostics,
   itemData: unknown,
   index: number,
 ): Promise<void> {
   await vm.error(
     errorType,
-    {
-      statusCode: statusCode,
-    },
+    { ...diagnostics },
     {
       item: itemData,
       index: index,

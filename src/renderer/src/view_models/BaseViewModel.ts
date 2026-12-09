@@ -1,7 +1,7 @@
 import type { Emitter, EventType } from "mitt";
 import type { Account } from "../../../shared_types";
 import { AutomationErrorType } from "../automation_errors";
-import { logObj } from "../util";
+import { formatErrorDetails, logObj } from "../util";
 import { TranslatorFn, TranslatorParams, translate } from "../i18n/translator";
 import type { WebviewDiagnosticsSnapshot } from "./webview_diagnostics";
 
@@ -31,6 +31,18 @@ type Log = {
   message?: any;
 };
 
+/** Where the page was when the error happened. */
+export interface PageSurfaceState {
+  /** document.visibilityState of the host page */
+  visibilityState: string;
+  /** document.hasFocus() of the host page */
+  hasFocus: boolean | null;
+  /** Whether the browser pane was visible in the UI */
+  showBrowser: boolean;
+  /** Whether a webview was attached at all */
+  webviewAttached: boolean;
+}
+
 /**
  * What a failure's page looked like when it happened. Only a platform that
  * drives a browser has a page, so the core attaches nothing.
@@ -47,6 +59,10 @@ export type ErrorReportPageContext = {
   webviewDiagnostics?: WebviewDiagnosticsSnapshot;
   /** The webContents id of the embedded browser, when available. */
   webContentsId?: number;
+  /** Visibility/focus state of the capture surface at failure time. */
+  pageState?: PageSurfaceState;
+  /** Set when capturing the screenshot failed; the report is sent without one. */
+  captureError?: string;
 };
 
 /**
@@ -204,6 +220,9 @@ export class BaseViewModel {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sensitiveContextData: any = null,
     allowContinue: boolean = false,
+    // The caught error itself, when there is one: its `sensitive` payload
+    // (full URLs, full paths) is merged into sensitiveContextData below.
+    error?: unknown,
   ) {
     console.error(
       `Automation Error: ${automationErrorType}`,
@@ -215,8 +234,17 @@ export class BaseViewModel {
     // place the core is not platform-neutral yet.
     this.emitter?.emit(`x-submit-progress-${this.account?.id}`);
 
-    // Get whatever the platform can say about the page it failed on
-    const pageContext = await this.errorReportPageContext();
+    // Get whatever the platform can say about the page it failed on.
+    // Collecting context must never take the report down with it.
+    let pageContext: ErrorReportPageContext = {};
+    try {
+      pageContext = await this.errorReportPageContext();
+    } catch (contextError) {
+      console.error("errorReportPageContext failed", contextError);
+      pageContext = {
+        captureError: "page context collection failed",
+      };
+    }
 
     // Add logs to sensitiive context data
     if (sensitiveContextData === null) {
@@ -237,6 +265,26 @@ export class BaseViewModel {
       "webContentsId",
       pageContext.webContentsId,
     );
+    assignIfDefined(sensitiveContextData, "pageState", pageContext.pageState);
+    assignIfDefined(
+      sensitiveContextData,
+      "captureError",
+      pageContext.captureError,
+    );
+
+    // Merge the caught error's private payload (full URLs, full paths)
+    // into the sensitive bucket. It must never reach errorReportData, which
+    // is always submitted; collecting it must never break the report.
+    if (error !== undefined && error !== null) {
+      try {
+        const details = formatErrorDetails(error);
+        if (details.sensitive) {
+          Object.assign(sensitiveContextData, details.sensitive);
+        }
+      } catch (sensitiveError) {
+        console.error("failed to merge sensitive payload", sensitiveError);
+      }
+    }
 
     // Create the error
     await window.electron.database.createErrorReport(

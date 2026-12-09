@@ -8,7 +8,11 @@ import {
   resetElectronAPIMocks,
   createMockXAccount,
 } from "../../test_util";
-import { createMockXViewModel, createMockTweetItem } from "./test_util";
+import {
+  createMockXViewModel,
+  createMockTweetItem,
+  mockDeleteMutationResult,
+} from "./test_util";
 import { AutomationErrorType } from "../../automation_errors";
 import { TimeoutError } from "../BaseViewModel";
 
@@ -33,7 +37,9 @@ describe("jobs_delete.ts", () => {
     vi.spyOn(vm, "syncProgress").mockResolvedValue(undefined);
     vi.spyOn(vm, "finishJob").mockResolvedValue(undefined);
     vi.spyOn(vm, "error").mockResolvedValue(undefined);
-    vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+    vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+      mockDeleteMutationResult(200),
+    );
     vi.spyOn(vm, "log").mockReturnValue(undefined);
     vi.spyOn(vm, "scriptMouseoverElementFirst").mockResolvedValue(true);
     vi.spyOn(vm, "scriptMouseoverElementNth").mockResolvedValue(true);
@@ -166,7 +172,9 @@ describe("jobs_delete.ts", () => {
     it("should delete all tweets successfully", async () => {
       mockElectron.X.deleteTweetsStart.mockResolvedValue(mockDeleteTweetsData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
 
       await DeleteJobs.runJobDeleteTweets(vm, 0);
 
@@ -182,9 +190,9 @@ describe("jobs_delete.ts", () => {
       mockElectron.X.deleteTweetsStart.mockResolvedValue(mockDeleteTweetsData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
       vi.spyOn(vm, "graphqlDelete")
-        .mockResolvedValueOnce(429) // Rate limited
-        .mockResolvedValueOnce(200) // Success after retry
-        .mockResolvedValueOnce(200); // Second tweet
+        .mockResolvedValueOnce(mockDeleteMutationResult(429)) // Rate limited
+        .mockResolvedValueOnce(mockDeleteMutationResult(200)) // Success after retry
+        .mockResolvedValueOnce(mockDeleteMutationResult(200)); // Second tweet
 
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -201,16 +209,25 @@ describe("jobs_delete.ts", () => {
       mockElectron.X.deleteTweetsStart.mockResolvedValue(mockDeleteTweetsData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
       vi.spyOn(vm, "graphqlDelete")
-        .mockResolvedValueOnce(500) // First attempt fails
-        .mockResolvedValueOnce(500) // Second attempt fails
-        .mockResolvedValueOnce(500) // Third attempt fails
-        .mockResolvedValue(200); // All subsequent calls succeed
+        .mockResolvedValueOnce(mockDeleteMutationResult(500)) // First attempt fails
+        .mockResolvedValueOnce(mockDeleteMutationResult(500)) // Second attempt fails
+        .mockResolvedValueOnce(mockDeleteMutationResult(500)) // Third attempt fails
+        .mockResolvedValue(mockDeleteMutationResult(200)); // All subsequent calls succeed
 
       await DeleteJobs.runJobDeleteTweets(vm, 0);
 
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
-        { statusCode: 500 },
+        {
+          statusCode: 500,
+          attempts: 3,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
+          retryAfter: null,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: false,
+        },
         { item: mockDeleteTweetsData.tweets[0], index: 0 },
         true,
       );
@@ -221,7 +238,9 @@ describe("jobs_delete.ts", () => {
     it("should handle database update failure", async () => {
       mockElectron.X.deleteTweetsStart.mockResolvedValue(mockDeleteTweetsData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
       mockElectron.X.deleteTweet.mockRejectedValueOnce(new Error("DB error"));
 
       await DeleteJobs.runJobDeleteTweets(vm, 0);
@@ -348,7 +367,9 @@ describe("jobs_delete.ts", () => {
         mockDeleteRetweetsData,
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
 
       await DeleteJobs.runJobDeleteRetweets(vm, 0);
 
@@ -373,9 +394,9 @@ describe("jobs_delete.ts", () => {
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
       vi.spyOn(vm, "graphqlDelete")
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(200)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
 
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -393,13 +414,24 @@ describe("jobs_delete.ts", () => {
         mockDeleteRetweetsData,
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(500);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(500),
+      );
 
       await DeleteJobs.runJobDeleteRetweets(vm, 0);
 
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteRetweets_FailedToDelete,
-        { statusCode: 500 },
+        {
+          statusCode: 500,
+          attempts: 3,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
+          retryAfter: null,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: false,
+        },
         expect.objectContaining({ item: expect.any(Object), index: 0 }),
         true,
       );
@@ -492,7 +524,9 @@ describe("jobs_delete.ts", () => {
     it("should delete all likes successfully", async () => {
       mockElectron.X.deleteLikesStart.mockResolvedValue(mockDeleteLikesData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
 
       await DeleteJobs.runJobDeleteLikes(vm, 0);
 
@@ -507,9 +541,9 @@ describe("jobs_delete.ts", () => {
       mockElectron.X.deleteLikesStart.mockResolvedValue(mockDeleteLikesData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
       vi.spyOn(vm, "graphqlDelete")
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(200)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
 
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -525,13 +559,24 @@ describe("jobs_delete.ts", () => {
     it("should handle failed deletion after retries", async () => {
       mockElectron.X.deleteLikesStart.mockResolvedValue(mockDeleteLikesData);
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(500);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(500),
+      );
 
       await DeleteJobs.runJobDeleteLikes(vm, 0);
 
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteLikes_FailedToDelete,
-        { statusCode: 500 },
+        {
+          statusCode: 500,
+          attempts: 3,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
+          retryAfter: null,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: false,
+        },
         expect.objectContaining({ item: expect.any(Object) }),
         true,
       );
@@ -632,7 +677,9 @@ describe("jobs_delete.ts", () => {
         mockDeleteBookmarksData,
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(200);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200),
+      );
 
       await DeleteJobs.runJobDeleteBookmarks(vm, 0);
 
@@ -657,9 +704,9 @@ describe("jobs_delete.ts", () => {
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
       vi.spyOn(vm, "graphqlDelete")
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(200)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
 
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -677,13 +724,24 @@ describe("jobs_delete.ts", () => {
         mockDeleteBookmarksData,
       );
       mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
-      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(500);
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(500),
+      );
 
       await DeleteJobs.runJobDeleteBookmarks(vm, 0);
 
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteBookmarks_FailedToDelete,
-        { statusCode: 500 },
+        {
+          statusCode: 500,
+          attempts: 3,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
+          retryAfter: null,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: false,
+        },
         expect.objectContaining({ item: expect.any(Object) }),
         true,
       );

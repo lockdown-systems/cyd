@@ -29,6 +29,7 @@ import {
 } from "./redirect_context";
 import * as AuthOps from "./auth";
 import * as GraphQLOps from "./graphql";
+import type { XDeleteMutationResult } from "./graphql";
 import * as RateLimitOps from "./rate_limit";
 import * as Helpers from "./helpers";
 import * as IndexJobs from "./jobs_index/index";
@@ -229,13 +230,14 @@ export class XViewModel extends BrowserViewModel {
     this.state = State.WizardPrestart;
   }
 
-  // Returns the API response's status code, or 0 on error
+  // Returns what the page saw: status, rate-limit headers, and the shape of
+  // the response body. See XDeleteMutationResult.
   async graphqlDelete(
     ct0: string,
     url: string,
     referrer: string,
     body: string,
-  ): Promise<number> {
+  ): Promise<XDeleteMutationResult> {
     return GraphQLOps.graphqlDelete(this, ct0, url, referrer, body);
   }
 

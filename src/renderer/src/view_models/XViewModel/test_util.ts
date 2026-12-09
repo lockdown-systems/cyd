@@ -203,3 +203,30 @@ export function createMockJobBatch(
     }),
   );
 }
+
+/**
+ * A delete-mutation result as the webview would have returned it. Defaults to
+ * a bare success with no rate-limit headers seen.
+ */
+export function mockDeleteMutationResult(
+  status: number,
+  overrides: Partial<{
+    rateLimitRemaining: number | null;
+    rateLimitReset: number | null;
+    retryAfter: number | null;
+    bodyKeys: string[] | null;
+    errorCodes: number[] | null;
+    networkError: boolean;
+  }> = {},
+) {
+  return {
+    status,
+    rateLimitRemaining: null,
+    rateLimitReset: null,
+    retryAfter: null,
+    bodyKeys: null,
+    errorCodes: null,
+    networkError: status === 0,
+    ...overrides,
+  };
+}

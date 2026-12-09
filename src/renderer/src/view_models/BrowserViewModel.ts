@@ -6,6 +6,10 @@ import {
   TimeoutError,
   URLChangedError,
 } from "./automation_failures";
+import {
+  normalizeError,
+  sanitizeDiagnosticString,
+} from "../../../shared/diagnostics";
 
 const DEFAULT_TIMEOUT = 30000;
 
@@ -58,25 +62,36 @@ export class BrowserViewModel extends BaseViewModel {
    */
   protected async errorReportPageContext(): Promise<ErrorReportPageContext> {
     const diagnostics = this.diagnostics.snapshot();
+    const pageState = BrowserViewModel.pageSurfaceState(
+      this.showBrowser,
+      this.getWebview() !== null,
+    );
     const webview = this.getWebview();
     if (!webview) {
-      return { webviewDiagnostics: diagnostics };
+      return { webviewDiagnostics: diagnostics, pageState };
     }
 
     let currentURL: string | undefined;
     let screenshotDataURL: string | undefined;
+    let captureError: string | undefined;
     try {
       currentURL = webview.getURL();
-      try {
-        screenshotDataURL = this.showBrowser
-          ? (await webview.capturePage()).toDataURL()
-          : undefined;
-      } catch {
-        // Screenshot is best-effort; keep the URL we already got.
-        screenshotDataURL = undefined;
+      if (this.showBrowser) {
+        try {
+          screenshotDataURL = (await webview.capturePage()).toDataURL();
+        } catch (error) {
+          // The report goes out without the screenshot, with a note about why.
+          const message = normalizeError(error).message;
+          captureError = sanitizeDiagnosticString(message);
+          this.log("errorReportPageContext", [
+            "capturePage failed",
+            captureError,
+          ]);
+        }
       }
     } catch {
       // The webview is in no state to be inspected at all.
+      captureError = captureError ?? "webview not inspectable";
     }
 
     let webContentsId: number | undefined;
@@ -93,7 +108,30 @@ export class BrowserViewModel extends BaseViewModel {
       screenshotDataURL,
       webviewDiagnostics: diagnostics,
       webContentsId,
+      pageState,
+      ...(captureError ? { captureError } : {}),
     };
+  }
+
+  /**
+   * Renderer-side view of the capture surface. `document.visibilityState`
+   * and `document.hasFocus()` describe the Cyd window; whether the embedded
+   * webview had a visible window is what "display surface not available"
+   * reports need. Best-effort — never throws.
+   */
+  private static pageSurfaceState(
+    showBrowser: boolean,
+    webviewAttached: boolean,
+  ): ErrorReportPageContext["pageState"] {
+    let visibilityState = "unknown";
+    let hasFocus: boolean | null = null;
+    try {
+      visibilityState = document.visibilityState ?? "unknown";
+      hasFocus = document.hasFocus();
+    } catch {
+      // Non-DOM environment (tests); leave defaults.
+    }
+    return { visibilityState, hasFocus, showBrowser, webviewAttached };
   }
 
   async init(webview: WebviewTag) {

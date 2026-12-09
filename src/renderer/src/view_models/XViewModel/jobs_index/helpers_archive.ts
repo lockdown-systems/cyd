@@ -1,7 +1,11 @@
 import type { XViewModel } from "../view_model";
 import type { XTweetItemArchive } from "../../../../../shared_types";
 import { AutomationErrorType } from "../../../automation_errors";
-import { formatError } from "../../../util";
+import {
+  diagnosticsField,
+  formatError,
+  formatErrorDetails,
+} from "../../../util";
 
 export async function archiveSaveTweet(
   vm: XViewModel,
@@ -57,11 +61,34 @@ export async function archiveSaveTweet(
 
   // Save the page
   if (vm.webContentsID) {
-    await window.electron.archive.savePage(
-      vm.webContentsID,
-      outputPath,
-      tweetItem.basename,
-    );
+    try {
+      await window.electron.archive.savePage(
+        vm.webContentsID,
+        outputPath,
+        tweetItem.basename,
+      );
+    } catch (e) {
+      // The IPC handler attaches which stage failed (capture, convert,
+      // write...) plus the OS error and the surface's visibility state.
+      const details = formatErrorDetails(e);
+      const errorText =
+        [details.message, details.stack].filter(Boolean).join("\n\n") ||
+        formatError(e as Error);
+      await vm.error(
+        AutomationErrorType.x_runJob_archiveTweets_FailedToArchive,
+        {
+          error: errorText,
+          ...diagnosticsField(details),
+        },
+        {
+          tweetItem: tweetItem,
+          currentURL: vm.webview?.getURL(),
+        },
+        true,
+        e,
+      );
+      return false;
+    }
   } else {
     await vm.error(
       AutomationErrorType.x_runJob_archiveTweets_FailedToArchive,

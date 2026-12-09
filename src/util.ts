@@ -5,6 +5,7 @@ import os from "os";
 
 import { app } from "electron";
 import { getConfig, setConfig } from "./database";
+import { serializeDiagnosticError } from "./shared/diagnostics";
 
 export const getUpdatesBaseURL = (mode: string): string => {
   let updateArch = process.arch.toString();
@@ -117,12 +118,16 @@ export async function findOpenPort(): Promise<number> {
   });
 }
 
-export const packageExceptionForReport = (error: Error) => {
-  return JSON.stringify({
-    message: error.message,
-    name: error.name,
-    stack: error.stack,
-  });
+// Errors crossing the IPC boundary are serialized to a JSON string in
+// `message` (see serializeDiagnosticError). A DiagnosticError's `diagnostics`
+// ride along so the receiving side can parse them back out with
+// parsePackagedException.
+export const packageExceptionForReport = (
+  error: Error,
+  diagnostics?: Record<string, unknown>,
+  sensitive?: Record<string, unknown>,
+) => {
+  return serializeDiagnosticError(error, diagnostics, sensitive);
 };
 
 export function getTimestampDaysAgo(days: number): string {
