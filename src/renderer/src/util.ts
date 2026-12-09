@@ -201,9 +201,20 @@ export const clearJobsType = (accountID: number): void => {
   localStorage.removeItem(`jobsType-${accountID}`);
 };
 
-// Format an error to include the message and stack trace
+// Format an error to include the message and stack trace. When the error
+// carries structured diagnostics (a packaged IPC exception or a
+// DiagnosticError), they are appended as JSON so reports built with
+// formatError alone still see them.
 export const formatError = (error: Error): string => {
-  return `${error.message}\n\n${error.stack}`;
+  const details = formatErrorDetails(error);
+  const lines = [details.message];
+  if (details.stack) {
+    lines.push("", details.stack);
+  }
+  if (details.diagnostics) {
+    lines.push("", `diagnostics: ${JSON.stringify(details.diagnostics)}`);
+  }
+  return lines.join("\n");
 };
 
 // Structured view of an error that crossed the IPC boundary. The main

@@ -49,6 +49,7 @@ const makeWC = (overrides: Record<string, unknown> = {}) => ({
   isCrashed: () => false,
   isFocused: () => true,
   isDestroyed: () => false,
+  getTitle: () => "Example status on X",
   getOwnerBrowserWindow: () => ({
     isVisible: () => false,
     isFocused: () => false,
@@ -116,6 +117,7 @@ describe("archive:savePage", () => {
       windowFocused: false,
       windowMinimized: true,
       crashed: false,
+      pageTitle: "Example status on X",
     });
   });
 

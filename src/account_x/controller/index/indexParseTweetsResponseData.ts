@@ -20,11 +20,7 @@ import {
   type ResponseData,
 } from "../../../shared_types";
 import { indexTweet } from "./indexTweet";
-import {
-  DiagnosticError,
-  safeKeys,
-  sanitizeDiagnosticString,
-} from "../../../shared/diagnostics";
+import { DiagnosticError, safeKeys } from "../../../shared/diagnostics";
 
 const CALLSITE = "X:indexParseTweets/indexParseTweetsResponseData";
 
@@ -219,24 +215,21 @@ export function indexParseTweetsResponseData(
   let body: XAPIData | XAPIBookmarksData;
   try {
     body = JSON.parse(responseData.responseBody);
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : String(error ?? "unknown");
+  } catch {
+    // No detail from the parser: V8 error messages embed a slice of the
+    // input, which would put account content into the report.
+    const bodyBytes = responseData.responseBody?.length ?? 0;
+    const lead = bodyLead(responseData.responseBody ?? "");
     log.error(
       "XAccountController.indexParseTweetsResponseData: response body was not JSON",
-      { bodyBytes: responseData.responseBody?.length ?? 0 },
+      { bodyBytes, bodyLead: lead },
     );
-    throw new DiagnosticError(
-      `Timeline response was not valid JSON: ${sanitizeDiagnosticString(
-        message,
-      )}`,
-      {
-        ...shapeDiagnostics(null, null),
-        stage: "json-parse",
-        bodyBytes: responseData.responseBody?.length ?? 0,
-        bodyLead: bodyLead(responseData.responseBody ?? ""),
-      },
-    );
+    throw new DiagnosticError("Timeline response was not valid JSON", {
+      ...shapeDiagnostics(null, null),
+      stage: "json-parse",
+      bodyBytes,
+      bodyLead: lead,
+    });
   }
 
   if (isXAPIError(body)) {

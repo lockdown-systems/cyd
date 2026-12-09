@@ -10,7 +10,9 @@ export type UnfollowStep =
 export interface UnfollowStepDiagnostics {
   step: UnfollowStep;
   selector: string;
-  elementFound: boolean;
+  /** Whether the selector matched anything at the moment of failure.
+   *  null when the check itself failed (e.g. webview gone). */
+  elementFound: boolean | null;
   // An X interstitial (subscription/premium upsell) may be what is blocking
   // the confirmation sheet. Best-effort: detected from visible dialog-like
   // elements' text, never from raw user content.
@@ -99,20 +101,28 @@ export async function detectInterstitial(
 
 /**
  * Build the diagnostics payload for a failed step: what we tried, at what
- * selector, whether the element was found, and whether an interstitial was
+ * selector, whether the element still exists, and whether an interstitial was
  * covering the page at the time.
  */
 export async function unfollowStepDiagnostics(
   vm: XViewModel,
   step: UnfollowStep,
   selector: string,
-  elementFound: boolean,
+  elementFound?: boolean | null,
 ): Promise<UnfollowStepDiagnostics> {
+  let found = elementFound;
+  if (found === undefined) {
+    try {
+      found = (await vm.countSelectorsFound(selector)) > 0;
+    } catch {
+      found = null;
+    }
+  }
   const interstitial = await detectInterstitial(vm);
   return {
     step,
     selector,
-    elementFound,
+    elementFound: found,
     ...interstitial,
   };
 }

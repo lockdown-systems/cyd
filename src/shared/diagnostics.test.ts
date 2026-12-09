@@ -94,6 +94,12 @@ describe("scrubUrlForReport", () => {
     );
   });
 
+  it("redacts query values that contain spaces", () => {
+    expect(scrubUrlForReport("https://x.com/s?q=hello world&other=1")).toBe(
+      "https://x.com/s?q=<redacted>&other=<redacted>",
+    );
+  });
+
   it("redacts the fragment", () => {
     expect(scrubUrlForReport("https://x.com/a?b=c#tokensecret")).toBe(
       "https://x.com/a?b=<redacted>#<redacted>",

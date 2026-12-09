@@ -36,13 +36,12 @@ const failure = async (
   vm: XViewModel,
   step: UnfollowStep,
   selector: string,
-  elementFound: boolean,
   shouldRetry: boolean,
 ): Promise<UnfollowFailure> => ({
   success: false,
   shouldRetry,
   shouldReload: true,
-  diagnostics: await unfollowStepDiagnostics(vm, step, selector, elementFound),
+  diagnostics: await unfollowStepDiagnostics(vm, step, selector),
 });
 
 /**
@@ -86,18 +85,12 @@ export async function unfollowEveryoneUnfollowAccount(vm: XViewModel): Promise<
 > {
   // Mouseover the "Following" button on the next user
   if (!(await vm.scriptMouseoverElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return failure(vm, "mouseover", UNFOLLOW_BUTTON_SELECTOR, false, false);
+    return failure(vm, "mouseover", UNFOLLOW_BUTTON_SELECTOR, false);
   }
 
   // Click the unfollow button
   if (!(await vm.scriptClickElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return failure(
-      vm,
-      "click-unfollow",
-      UNFOLLOW_BUTTON_SELECTOR,
-      false,
-      false,
-    );
+    return failure(vm, "click-unfollow", UNFOLLOW_BUTTON_SELECTOR, false);
   }
 
   // Wait for confirm button
@@ -112,12 +105,12 @@ export async function unfollowEveryoneUnfollowAccount(vm: XViewModel): Promise<
     vm.log("unfollowEveryoneUnfollowAccount", [
       "wait for confirm button failed",
     ]);
-    return failure(vm, "wait-for-confirm", CONFIRM_SELECTOR, false, false);
+    return failure(vm, "wait-for-confirm", CONFIRM_SELECTOR, false);
   }
 
   // Click the confirm button
   if (!(await vm.scriptClickElement(CONFIRM_SELECTOR))) {
-    return failure(vm, "click-confirm", CONFIRM_SELECTOR, false, false);
+    return failure(vm, "click-confirm", CONFIRM_SELECTOR, false);
   }
 
   // if we were rate limited the account wasn't actually unfollowed, so

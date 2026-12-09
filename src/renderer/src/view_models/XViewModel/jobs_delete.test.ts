@@ -220,7 +220,7 @@ describe("jobs_delete.ts", () => {
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: null,
           rateLimitReset: null,
           retryAfter: null,
@@ -424,7 +424,7 @@ describe("jobs_delete.ts", () => {
         AutomationErrorType.x_runJob_deleteRetweets_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: null,
           rateLimitReset: null,
           retryAfter: null,
@@ -569,7 +569,7 @@ describe("jobs_delete.ts", () => {
         AutomationErrorType.x_runJob_deleteLikes_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: null,
           rateLimitReset: null,
           retryAfter: null,
@@ -734,7 +734,7 @@ describe("jobs_delete.ts", () => {
         AutomationErrorType.x_runJob_deleteBookmarks_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: null,
           rateLimitReset: null,
           retryAfter: null,

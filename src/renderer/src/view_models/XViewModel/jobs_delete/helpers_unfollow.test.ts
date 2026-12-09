@@ -259,6 +259,7 @@ describe("helpers_unfollow.ts", () => {
 
     it("reports step, selector and elementFound for a mouseover failure", async () => {
       vi.spyOn(vm, "scriptMouseoverElementFirst").mockResolvedValue(false);
+      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
 
       const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
 
@@ -273,6 +274,7 @@ describe("helpers_unfollow.ts", () => {
 
     it("reports step, selector and elementFound for a click-unfollow failure", async () => {
       vi.spyOn(vm, "scriptClickElementFirst").mockResolvedValue(false);
+      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
 
       const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
 
@@ -287,6 +289,7 @@ describe("helpers_unfollow.ts", () => {
 
     it("reports step, selector and elementFound for a confirm-wait failure", async () => {
       vi.spyOn(vm, "waitForSelector").mockRejectedValue(new Error("timeout"));
+      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: false,
         rateLimitReset: 0,
@@ -305,6 +308,7 @@ describe("helpers_unfollow.ts", () => {
 
     it("reports step, selector and elementFound for a click-confirm failure", async () => {
       vi.spyOn(vm, "scriptClickElement").mockResolvedValue(false);
+      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
 
       const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
 
@@ -314,6 +318,34 @@ describe("helpers_unfollow.ts", () => {
         elementFound: false,
         interstitialVisible: false,
         interstitialKind: null,
+      });
+    });
+
+    it("reports elementFound true when the selector still matches", async () => {
+      // The click failed even though elements are present (e.g. the page
+      // re-rendered under us) — the report should say so.
+      vi.spyOn(vm, "scriptClickElementFirst").mockResolvedValue(false);
+      vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(2);
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toMatchObject({
+        step: "click-unfollow",
+        elementFound: true,
+      });
+    });
+
+    it("reports elementFound null when the count check itself fails", async () => {
+      vi.spyOn(vm, "scriptMouseoverElementFirst").mockResolvedValue(false);
+      vi.spyOn(vm, "countSelectorsFound").mockRejectedValue(
+        new Error("webview gone"),
+      );
+
+      const result = await DeleteHelpers.unfollowEveryoneUnfollowAccount(vm);
+
+      expect(result.diagnostics).toMatchObject({
+        step: "mouseover",
+        elementFound: null,
       });
     });
 

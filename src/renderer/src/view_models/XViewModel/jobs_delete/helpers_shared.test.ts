@@ -161,7 +161,7 @@ describe("helpers_shared.ts", () => {
       expect(result).toMatchObject({ success: false, statusCode: 500 });
       expect(result.diagnostics).toEqual({
         statusCode: 500,
-        retryCount: 3,
+        attempts: 3,
         rateLimitRemaining: null,
         rateLimitReset: null,
         retryAfter: null,
@@ -190,7 +190,7 @@ describe("helpers_shared.ts", () => {
 
       expect(result.diagnostics).toEqual({
         statusCode: 503,
-        retryCount: 3,
+        attempts: 3,
         rateLimitRemaining: 3,
         rateLimitReset: 1893456000,
         retryAfter: null,
@@ -249,7 +249,7 @@ describe("helpers_shared.ts", () => {
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: 12,
           rateLimitReset: 1893456000,
           retryAfter: null,
@@ -265,7 +265,7 @@ describe("helpers_shared.ts", () => {
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
         {
           statusCode: 500,
-          retryCount: 3,
+          attempts: 3,
           rateLimitRemaining: 12,
           rateLimitReset: 1893456000,
           retryAfter: null,

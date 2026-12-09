@@ -60,6 +60,7 @@ export const defineIPCArchive = () => {
           crashed: safe(() => wc.isCrashed()),
           focused: safe(() => wc.isFocused()),
           destroyed: safe(() => wc.isDestroyed()),
+          pageTitle: safe(() => wc.getTitle()),
         };
         try {
           const win = wc.getOwnerBrowserWindow();

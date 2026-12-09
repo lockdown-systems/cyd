@@ -80,8 +80,9 @@ export function scrubUrlForReport(
       scrubbed = scrubbed.slice(0, q);
     }
   } else {
-    // Redact query values: keep the parameter names, drop the values.
-    scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#\s]*/g, "$1=<redacted>");
+    // Redact query values: keep the parameter names, drop the values
+    // entirely, including values that contain spaces.
+    scrubbed = scrubbed.replace(/([?&][^=&#\s]*)=[^&#]*/g, "$1=<redacted>");
   }
   // Drop the fragment entirely; it routinely carries tokens.
   const hashIndex = scrubbed.indexOf("#");

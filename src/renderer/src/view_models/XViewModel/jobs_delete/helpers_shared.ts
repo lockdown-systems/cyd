@@ -41,7 +41,8 @@ export async function deleteContentGetCookie(
  */
 export interface DeleteFailureDiagnostics {
   statusCode: number;
-  retryCount: number;
+  /** Total attempts made, including the first (not just retries). */
+  attempts: number;
   rateLimitRemaining: number | null;
   rateLimitReset: number | null;
   retryAfter: number | null;
@@ -105,7 +106,7 @@ export async function deleteContentRetryLoop(
     statusCode,
     diagnostics: {
       statusCode,
-      retryCount: attempts,
+      attempts,
       rateLimitRemaining: lastResult?.rateLimitRemaining ?? null,
       rateLimitReset: lastResult?.rateLimitReset ?? null,
       retryAfter: lastResult?.retryAfter ?? null,
