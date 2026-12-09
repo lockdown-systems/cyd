@@ -118,10 +118,10 @@ describe("helpers_shared.ts", () => {
       // success: false on the third call.
       const mockDeleteFn = vi
         .fn()
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(429)
-        .mockResolvedValueOnce(200);
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(429))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
       vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);
       mockElectron.X.isRateLimited.mockResolvedValue({
         isRateLimited: true,
@@ -133,7 +133,7 @@ describe("helpers_shared.ts", () => {
         mockDeleteFn,
       );
 
-      expect(result).toEqual({ success: true, statusCode: 200 });
+      expect(result).toMatchObject({ success: true, statusCode: 200 });
       expect(mockDeleteFn).toHaveBeenCalledTimes(4);
     });
 

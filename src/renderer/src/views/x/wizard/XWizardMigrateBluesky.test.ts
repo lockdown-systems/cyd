@@ -207,4 +207,111 @@ describe("XWizardMigrateBluesky", () => {
     );
     expect(wrapper.find("#handle").exists()).toBe(true);
   });
+
+  describe("reimport warning", () => {
+    it("warns to reimport when the local database predates media support", async () => {
+      // No import or build timestamp means the database predates media support
+      mockXGetLastImportArchive.mockResolvedValue(null);
+      mockXGetLastBuildDatabase.mockResolvedValue(null);
+
+      const wrapper = await mountPage(createMockModel());
+
+      const banner = wrapper.find(".alert-warning");
+      expect(banner.exists()).toBe(true);
+      expect(banner.text()).toContain("reimport your local database");
+    });
+
+    it("does not warn when the database was built after media support", async () => {
+      mockXGetLastImportArchive.mockResolvedValue(
+        new Date("2025-06-01T00:00:00Z"),
+      );
+      mockXGetLastBuildDatabase.mockResolvedValue(
+        new Date("2025-06-01T00:00:00Z"),
+      );
+
+      const wrapper = await mountPage(createMockModel());
+
+      expect(wrapper.find(".alert-warning").exists()).toBe(false);
+    });
+
+    it("does not warn when only one of the import or build timestamps is old", async () => {
+      mockXGetLastImportArchive.mockResolvedValue(
+        new Date("2020-01-01T00:00:00Z"),
+      );
+      mockXGetLastBuildDatabase.mockResolvedValue(
+        new Date("2025-06-01T00:00:00Z"),
+      );
+
+      const wrapper = await mountPage(createMockModel());
+
+      expect(wrapper.find(".alert-warning").exists()).toBe(false);
+    });
+  });
+
+  describe("deleting migrated posts", () => {
+    const mountConnectedWithMigratedPosts = async () => {
+      electron().X.blueskyGetProfile.mockResolvedValue({
+        handle: "user.bsky.social",
+        displayName: "Test User",
+        avatar: "",
+      });
+      electron().X.blueskyGetTweetCounts.mockResolvedValue({
+        totalTweetsCount: 100,
+        totalRetweetsCount: 25,
+        toMigrateTweets: [],
+        cannotMigrateCount: 0,
+        alreadyMigratedTweets: [{ id: "900", t: "already on Bluesky" }],
+      });
+      return mountPage(createMockModel());
+    };
+
+    const findDeleteButton = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+      wrapper
+        .findAll("button")
+        .find((btn) => btn.text().includes("Delete Migrated Tweets"));
+
+    it("asks for confirmation before deleting migrated posts, and stays put if refused", async () => {
+      const showQuestion = vi.fn().mockResolvedValue(false);
+      (
+        window.electron as unknown as { showQuestion: ReturnType<typeof vi.fn> }
+      ).showQuestion = showQuestion;
+
+      const wrapper = await mountConnectedWithMigratedPosts();
+
+      const deleteButton = findDeleteButton(wrapper);
+      expect(deleteButton, "Delete button should render").toBeTruthy();
+      (deleteButton!.element as HTMLButtonElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(showQuestion).toHaveBeenCalledWith(
+        expect.stringContaining("delete all migrated tweets"),
+        expect.any(String),
+        expect.any(String),
+      );
+      const { setJobsType } = await import("../../../util");
+      expect(setJobsType).not.toHaveBeenCalled();
+      expect(wrapper.emitted("setState")).toBeUndefined();
+    });
+
+    it("starts the delete-migrated job only after the user confirms", async () => {
+      const showQuestion = vi.fn().mockResolvedValue(true);
+      (
+        window.electron as unknown as { showQuestion: ReturnType<typeof vi.fn> }
+      ).showQuestion = showQuestion;
+
+      const wrapper = await mountConnectedWithMigratedPosts();
+
+      const deleteButton = findDeleteButton(wrapper);
+      expect(deleteButton, "Delete button should render").toBeTruthy();
+      (deleteButton!.element as HTMLButtonElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const { setJobsType } = await import("../../../util");
+      expect(setJobsType).toHaveBeenCalledWith(
+        expect.any(Number),
+        "migrateBlueskyDelete",
+      );
+      expect(wrapper.emitted("setState")?.[0]).toEqual([State.WizardReview]);
+    });
+  });
 });

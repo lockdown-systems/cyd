@@ -5,7 +5,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { ZipArchive } from "archiver";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { exec } from "../../../database";
 import {
@@ -16,6 +16,9 @@ import { importXArchive } from "../../controller/x_archive/importXArchive";
 import { verifyXArchive } from "../../controller/x_archive/verifyXArchive";
 import { unzipXArchive } from "../../controller/x_archive/unzipXArchive";
 import { deleteUnzippedXArchive } from "../../controller/x_archive/deleteUnzippedXArchive";
+import { saveXArchiveMedia } from "../../controller/x_archive/saveXArchiveMedia";
+import { saveArchive } from "../../archive";
+import type { XAPILegacyTweetMedia } from "../../types";
 
 const accountJS = (username: string) =>
   `window.YTD.account.part0 = ${JSON.stringify([
@@ -258,6 +261,160 @@ describe("x_archive integration", () => {
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
       expect(fs.existsSync(unzippedPath!)).toBe(false);
+    });
+  });
+
+  describe("saveXArchiveMedia", () => {
+    const makeMedia = (
+      overrides: Partial<XAPILegacyTweetMedia> = {},
+    ): XAPILegacyTweetMedia => ({
+      display_url: "pic",
+      expanded_url: "https://pbs.twimg.com/media/pic.jpg",
+      id_str: "media-1",
+      indices: [0, 26],
+      media_key: "",
+      media_url_https: "https://pbs.twimg.com/media/pic.jpg",
+      type: "photo",
+      url: "https://t.co/pic",
+      additional_media_info: {},
+      ext_media_availability: {},
+      sizes: {},
+      original_info: {},
+      ...overrides,
+    });
+
+    it("copies photo media from the archive into the account's media directory", async () => {
+      const archive = makeArchive(archiveRoot, username(), []);
+      fs.writeFileSync(
+        path.join(archive, "data", "tweets_media", "100-pic.jpg"),
+        "fake-image-bytes",
+      );
+
+      const filename = await saveXArchiveMedia(
+        controller(),
+        "100",
+        makeMedia(),
+        archive,
+      );
+
+      expect(filename).toBe("media-1.jpg");
+      const mediaPath = await controller().getMediaPath();
+      expect(
+        fs.readFileSync(path.join(mediaPath, "media-1.jpg"), "utf-8"),
+      ).toBe("fake-image-bytes");
+    });
+
+    it("saves the highest-bitrate MP4 variant for video media", async () => {
+      const archive = makeArchive(archiveRoot, username(), []);
+      fs.writeFileSync(
+        path.join(archive, "data", "tweets_media", "100-video.mp4"),
+        "fake-video-bytes",
+      );
+
+      const filename = await saveXArchiveMedia(
+        controller(),
+        "100",
+        makeMedia({
+          type: "video",
+          media_url_https: "https://pbs.twimg.com/media/thumb.jpg",
+          video_info: {
+            aspect_ratio: [16, 9],
+            duration_millis: 1000,
+            variants: [
+              {
+                content_type: "video/mp4",
+                bitrate: 832000,
+                url: "https://video.twimg.com/ext_tw_video/1/pu/vid/320x480/low.mp4?tag=12",
+              },
+              {
+                content_type: "video/mp4",
+                bitrate: 2176000,
+                url: "https://video.twimg.com/ext_tw_video/1/pu/vid/720x1280/video.mp4?tag=12",
+              },
+              {
+                content_type: "application/dash+xml",
+                url: "https://video.twimg.com/1.mpd",
+              },
+            ],
+          },
+        }),
+        archive,
+      );
+
+      expect(filename).toBe("media-1.mp4");
+      const mediaPath = await controller().getMediaPath();
+      expect(
+        fs.readFileSync(path.join(mediaPath, "media-1.mp4"), "utf-8"),
+      ).toBe("fake-video-bytes");
+    });
+
+    it("returns null and copies nothing when the media file is missing from the archive", async () => {
+      const archive = makeArchive(archiveRoot, username(), []);
+
+      const filename = await saveXArchiveMedia(
+        controller(),
+        "100",
+        makeMedia(),
+        archive,
+      );
+
+      expect(filename).toBeNull();
+      const mediaPath = await controller().getMediaPath();
+      expect(fs.existsSync(path.join(mediaPath, "media-1.jpg"))).toBe(false);
+    });
+  });
+
+  describe("saveArchive", () => {
+    // saveArchive streams the archive to disk, so wait until the closing
+    // marker is flushed before reading it back.
+    const waitForArchive = (filename: string) =>
+      vi.waitFor(() => {
+        const content = fs.readFileSync(filename, "utf-8");
+        expect(content.startsWith("window.archiveData=")).toBe(true);
+        expect(content.endsWith("};")).toBe(true);
+      });
+
+    const parseArchive = (filename: string) =>
+      JSON.parse(
+        fs
+          .readFileSync(filename, "utf-8")
+          .slice("window.archiveData=".length, -1),
+      );
+
+    const tweetIDs = (tweets: { tweetID: string }[]) =>
+      tweets.map((tweet) => tweet.tweetID);
+
+    it("writes a browser-loadable archive that splits tweets, retweets, and likes", async () => {
+      const archive = makeArchive(archiveRoot, username(), [
+        makeTweet("100"),
+        makeTweet("101", {
+          full_text: "RT @someone-else: hello world",
+          retweeted_status_id_str: "99",
+        }),
+        makeTweet("102", { favorited: true }),
+      ]);
+      const result = await importXArchive(controller(), archive, "tweets");
+      expect(result.status).toBe("success");
+
+      const filename = path.join(archiveRoot, "cyd-archive.js");
+      saveArchive(controller().db!, "1.2.5-dev", username(), filename);
+      await waitForArchive(filename);
+
+      const parsed = parseArchive(filename);
+
+      expect(parsed.appVersion).toBe("1.2.5-dev");
+      expect(parsed.username).toBe(username());
+      expect(typeof parsed.createdAt).toBe("string");
+      // The owner's own non-retweet, non-liked tweets
+      expect(tweetIDs(parsed.tweets)).toEqual(["100"]);
+      // Text-based retweet detection
+      expect(tweetIDs(parsed.retweets)).toEqual(["101"]);
+      // Liked tweets are archived separately from the owner's tweets
+      expect(tweetIDs(parsed.likes)).toEqual(["102"]);
+      expect(Array.isArray(parsed.bookmarks)).toBe(true);
+      expect(Array.isArray(parsed.conversations)).toBe(true);
+      expect(Array.isArray(parsed.messages)).toBe(true);
+      expect(parsed.users).toBeInstanceOf(Object);
     });
   });
 });

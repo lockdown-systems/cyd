@@ -22,6 +22,11 @@ interface Props extends StandardWizardPageProps {
 
 const props = defineProps<Props>();
 
+// Premium features show a badge until the user is both authenticated and premium
+const showPremiumBadge = computed(
+  () => !props.userAuthenticated || !props.userPremium,
+);
+
 // Emits
 const emit = defineEmits([
   "set-state",
@@ -351,7 +356,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >
@@ -401,7 +406,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >
@@ -449,7 +454,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >
@@ -530,7 +535,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >
@@ -560,7 +565,7 @@ onMounted(async () => {
                 }}</span>
               </div>
               <span
-                v-if="!userAuthenticated || !userPremium"
+                v-if="showPremiumBadge"
                 class="premium badge badge-primary"
                 >{{ t("wizard.premium") }}</span
               >
@@ -588,7 +593,7 @@ onMounted(async () => {
               </div>
               <div class="d-flex align-items-center flex-nowrap">
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >
@@ -629,7 +634,7 @@ onMounted(async () => {
               </div>
               <div class="d-flex align-items-center flex-nowrap">
                 <span
-                  v-if="!userAuthenticated || !userPremium"
+                  v-if="showPremiumBadge"
                   class="premium badge badge-primary"
                   >{{ t("wizard.premium") }}</span
                 >

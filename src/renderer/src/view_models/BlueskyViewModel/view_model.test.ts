@@ -198,6 +198,34 @@ describe("BlueskyViewModel", () => {
       expect(model.connectError).toBe("Could not resolve handle");
     });
 
+    it("reports a connect crash and shows the error beside the handle", async () => {
+      const model = createViewModel();
+      const errorSpy = vi
+        .spyOn(model, "error")
+        .mockResolvedValue(undefined as never);
+      vi.mocked(window.electron.Bluesky.connect).mockRejectedValue(
+        new Error("network down"),
+      );
+
+      const started = await model.connect("alice.bsky.social");
+
+      expect(started).toEqual({
+        status: "error",
+        error: "Error: network down",
+      });
+      expect(model.connectError).toBe("Error: network down");
+      expect(errorSpy).toHaveBeenCalledWith(
+        AutomationErrorType.bluesky_connectError,
+        {
+          state: State.BlueskyWizardDashboard,
+          jobType: "",
+          errorClass: "Error",
+        },
+        null,
+        true,
+      );
+    });
+
     it("connects with no browser round trip when a session already exists", async () => {
       const model = createViewModel();
       vi.mocked(window.electron.Bluesky.connect).mockResolvedValue({

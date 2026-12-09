@@ -166,6 +166,35 @@ describe("jobs_migrate_to_bluesky.ts", () => {
       );
     });
 
+    it("skips a tweet after exhausting rate-limit retries instead of retrying forever", async () => {
+      const { waitForRateLimit } = await import("./rate_limit");
+      mockElectron.X.blueskyGetTweetCounts.mockResolvedValue({
+        ...emptyXMigrateTweetCounts(),
+        toMigrateTweets: [createMockTweetItem({ id: "1", t: "Tweet 1" })],
+      });
+
+      // Every attempt is rate limited and the limit never lifts
+      mockElectron.X.blueskyMigrateTweet.mockResolvedValue("Rate limited");
+      mockElectron.X.isRateLimited.mockResolvedValue({
+        isRateLimited: true,
+        rateLimitReset: Date.now() + 60000,
+      });
+
+      const result = await MigrateBluesky.runJobMigrateBluesky(vm, 0);
+
+      // One first attempt plus MAX_RATE_LIMIT_RETRIES (10) retries, then the
+      // tweet is skipped and the job moves on
+      expect(mockElectron.X.blueskyMigrateTweet).toHaveBeenCalledTimes(11);
+      expect(waitForRateLimit).toHaveBeenCalledTimes(10);
+      expect(vm.progress.migrateTweetsCount).toBe(0);
+      expect(vm.progress.migrateSkippedTweetsCount).toBe(1);
+      expect(vm.progress.migrateSkippedTweetsErrors["1"]).toBe(
+        "rate limit retries exhausted",
+      );
+      // Skipped tweets do not fail the job
+      expect(result).toBe(true);
+    });
+
     it("should call finishJob with correct job ID", async () => {
       const { finishJob } = await import("./helpers");
 
@@ -345,6 +374,35 @@ describe("jobs_migrate_to_bluesky.ts", () => {
       expect(mockElectron.X.resetRateLimitInfo).toHaveBeenCalled();
       expect(vm.progress.migrateDeletePostsCount).toBe(1);
       expect(vm.progress.migrateDeleteSkippedPostsCount).toBe(0);
+    });
+
+    it("skips a migrated post after exhausting rate-limit retries instead of retrying forever", async () => {
+      mockElectron.X.blueskyGetTweetCounts.mockResolvedValue({
+        ...emptyXMigrateTweetCounts(),
+        alreadyMigratedTweets: [createMockTweetItem({ id: "1", t: "Tweet 1" })],
+      });
+
+      // Every attempt is rate limited and the limit never lifts
+      mockElectron.X.blueskyDeleteMigratedTweet.mockResolvedValue(
+        "Rate limited",
+      );
+      mockElectron.X.isRateLimited.mockResolvedValue({
+        isRateLimited: true,
+        rateLimitReset: Date.now() + 60000,
+      });
+
+      const result = await MigrateBluesky.runJobMigrateBlueskyDelete(vm, 0);
+
+      expect(mockElectron.X.blueskyDeleteMigratedTweet).toHaveBeenCalledTimes(
+        11,
+      );
+      expect(vm.progress.migrateDeletePostsCount).toBe(0);
+      expect(vm.progress.migrateDeleteSkippedPostsCount).toBe(1);
+      expect(vm.progress.migrateSkippedTweetsErrors["1"]).toBe(
+        "rate limit retries exhausted",
+      );
+      // Skipped posts do not fail the job
+      expect(result).toBe(true);
     });
 
     it("should emit database stats update after each deletion", async () => {

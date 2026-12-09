@@ -65,10 +65,15 @@ describe("XWizardDeleteOptionsPage", () => {
     mockXHasSomeData.mockResolvedValue(true);
   });
 
-  it("checks on mount whether the account has local data", async () => {
+  it("enables the data-deletion checkboxes when the account has local data", async () => {
     wrapper = mountPage(createMockModel());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mockXHasSomeData).toHaveBeenCalledWith(expect.any(Number));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // The mount-time data check is what makes deletion available; the
+    // no-data direction is pinned by the disabled-checkboxes test below.
+    expect(
+      (wrapper.find("#deleteTweets").element as HTMLInputElement).disabled,
+    ).toBe(false);
   });
 
   it("emits setState WizardDashboard when Back is clicked", async () => {
