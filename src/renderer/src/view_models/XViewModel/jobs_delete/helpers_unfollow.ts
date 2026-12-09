@@ -25,21 +25,31 @@ export async function unfollowEveryoneCheckIfFinished(
   return false;
 }
 
+export type UnfollowRetry = {
+  success: false;
+  shouldRetry: true;
+  shouldReload: boolean;
+};
+
 export type UnfollowFailure = {
   success: false;
-  shouldRetry: boolean;
+  shouldRetry: false;
   shouldReload: boolean;
   diagnostics: UnfollowStepDiagnostics;
 };
+
+export type UnfollowAccountResult =
+  | { success: true; shouldRetry: false; shouldReload: boolean }
+  | UnfollowRetry
+  | UnfollowFailure;
 
 const failure = async (
   vm: XViewModel,
   step: UnfollowStep,
   selector: string,
-  shouldRetry: boolean,
 ): Promise<UnfollowFailure> => ({
   success: false,
-  shouldRetry,
+  shouldRetry: false,
   shouldReload: true,
   diagnostics: await unfollowStepDiagnostics(vm, step, selector),
 });
@@ -75,22 +85,17 @@ export function unfollowErrorTypeForStep(
  * @returns Object with success flag, whether the account was rate limited and should be retried
  *   and whether to reload the page, plus diagnostics when it failed
  */
-export async function unfollowEveryoneUnfollowAccount(vm: XViewModel): Promise<
-  | {
-      success: true;
-      shouldRetry: boolean;
-      shouldReload: boolean;
-    }
-  | UnfollowFailure
-> {
+export async function unfollowEveryoneUnfollowAccount(
+  vm: XViewModel,
+): Promise<UnfollowAccountResult> {
   // Mouseover the "Following" button on the next user
   if (!(await vm.scriptMouseoverElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return failure(vm, "mouseover", UNFOLLOW_BUTTON_SELECTOR, false);
+    return failure(vm, "mouseover", UNFOLLOW_BUTTON_SELECTOR);
   }
 
   // Click the unfollow button
   if (!(await vm.scriptClickElementFirst(UNFOLLOW_BUTTON_SELECTOR))) {
-    return failure(vm, "click-unfollow", UNFOLLOW_BUTTON_SELECTOR, false);
+    return failure(vm, "click-unfollow", UNFOLLOW_BUTTON_SELECTOR);
   }
 
   // Wait for confirm button
@@ -105,12 +110,12 @@ export async function unfollowEveryoneUnfollowAccount(vm: XViewModel): Promise<
     vm.log("unfollowEveryoneUnfollowAccount", [
       "wait for confirm button failed",
     ]);
-    return failure(vm, "wait-for-confirm", CONFIRM_SELECTOR, false);
+    return failure(vm, "wait-for-confirm", CONFIRM_SELECTOR);
   }
 
   // Click the confirm button
   if (!(await vm.scriptClickElement(CONFIRM_SELECTOR))) {
-    return failure(vm, "click-confirm", CONFIRM_SELECTOR, false);
+    return failure(vm, "click-confirm", CONFIRM_SELECTOR);
   }
 
   // if we were rate limited the account wasn't actually unfollowed, so
