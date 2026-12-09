@@ -45,6 +45,8 @@ describe("helpers_shared.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       expect(await IndexHelpers.indexContentCheckOutcome(vm)).toBe("empty");
@@ -55,6 +57,8 @@ describe("helpers_shared.ts", () => {
         recognizedResponses: 0,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       expect(await IndexHelpers.indexContentCheckOutcome(vm)).toBe(
@@ -67,6 +71,8 @@ describe("helpers_shared.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 20,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       expect(await IndexHelpers.indexContentCheckOutcome(vm)).toBe(
@@ -79,6 +85,8 @@ describe("helpers_shared.ts", () => {
         recognizedResponses: 3,
         tweetEntries: 53,
         tweetsSaved: 53,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       expect(await IndexHelpers.indexContentCheckOutcome(vm)).toBe("saved");
@@ -377,6 +385,12 @@ describe("helpers_shared.ts", () => {
         verifyErrorType:
           AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
         progressKey: "isIndexTweetsFinished",
+        unreadableErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+        blockedErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expectedOperations: ["UserOriginalsTimeline"],
+        routeUrl: "https://x.com/testuser",
       });
 
       expect(result).toEqual({ shouldContinue: true, errorTriggered: false });
@@ -402,6 +416,12 @@ describe("helpers_shared.ts", () => {
         verifyErrorType:
           AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
         progressKey: "isIndexTweetsFinished",
+        unreadableErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+        blockedErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expectedOperations: ["UserOriginalsTimeline"],
+        routeUrl: "https://x.com/testuser",
       });
 
       expect(result).toEqual({ shouldContinue: true, errorTriggered: false });
@@ -424,6 +444,12 @@ describe("helpers_shared.ts", () => {
         verifyErrorType:
           AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
         progressKey: "isIndexTweetsFinished",
+        unreadableErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+        blockedErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expectedOperations: ["UserOriginalsTimeline"],
+        routeUrl: "https://x.com/testuser",
       });
 
       expect(result).toEqual({ shouldContinue: false, errorTriggered: false });
@@ -442,6 +468,12 @@ describe("helpers_shared.ts", () => {
         verifyErrorType:
           AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
         progressKey: "isIndexTweetsFinished",
+        unreadableErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+        blockedErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expectedOperations: ["UserOriginalsTimeline"],
+        routeUrl: "https://x.com/testuser",
       });
 
       expect(result).toEqual({ shouldContinue: false, errorTriggered: true });
@@ -466,6 +498,12 @@ describe("helpers_shared.ts", () => {
         verifyErrorType:
           AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
         progressKey: "isIndexTweetsFinished",
+        unreadableErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+        blockedErrorType:
+          AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expectedOperations: ["UserOriginalsTimeline"],
+        routeUrl: "https://x.com/testuser",
       });
 
       // indexTweetsCheckForSomethingWrong calls doesSelectorExist

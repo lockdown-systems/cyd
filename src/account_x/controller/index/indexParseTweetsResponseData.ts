@@ -146,6 +146,16 @@ function postFields(
   return { userCore, tweetLegacy };
 }
 
+// The operation name in a GraphQL URL, or null if the URL isn't one X's
+// client would send. Restricted to a safe alphabet so a weird URL can't put
+// anything unexpected into an error report.
+const OPERATION_NAME_PATTERN = /\/graphql\/[^/?]+\/([A-Za-z0-9_]{1,64})\/?[?]/;
+
+function operationNameOf(url: string): string | null {
+  const match = OPERATION_NAME_PATTERN.exec(url);
+  return match ? match[1] : null;
+}
+
 // Returns false if the loop should stop
 export function indexParseTweetsResponseData(
   controller: XAccountController,
@@ -156,6 +166,20 @@ export function indexParseTweetsResponseData(
   // Already processed?
   if (responseData.processed) {
     return true;
+  }
+
+  // Count everything that reached the proxy, recognized or not — when X
+  // renames a timeline operation, this is what tells "Cyd saw nothing" apart
+  // from "Cyd saw responses it didn't recognize".
+  const operation = operationNameOf(responseData.url ?? "");
+  if (operation) {
+    controller.timelineStats.capturedResponses += 1;
+    if (
+      !controller.timelineStats.seenOperations.includes(operation) &&
+      controller.timelineStats.seenOperations.length < 30
+    ) {
+      controller.timelineStats.seenOperations.push(operation);
+    }
   }
 
   // Rate limited?
