@@ -8,6 +8,7 @@ import unzipper from "unzipper";
 import { archiveBuild } from "../../controller/archive/archiveBuild";
 import * as ArchiveModule from "../../archive";
 import * as Util from "../../../util";
+import * as IntegrityModule from "../../../database/integrity";
 import { DiagnosticError } from "../../../shared/diagnostics";
 import {
   createXControllerTestContext,
@@ -37,6 +38,7 @@ describe("archiveBuild failure diagnostics", () => {
         target: "archive.js",
       }),
     );
+    const integritySpy = vi.spyOn(IntegrityModule, "checkIntegrity");
 
     const error = await archiveBuild(controller).catch((e: unknown) => e);
 
@@ -44,7 +46,11 @@ describe("archiveBuild failure diagnostics", () => {
     const diagnostics = (error as DiagnosticError).diagnostics;
     expect(diagnostics.stage).toBe("write");
     expect(diagnostics.code).toBe("EMFILE");
-    // The integrity check ran at open time, so the report carries its verdict
+    // A fresh FULL integrity_check runs at failure time — the expensive
+    // scan is the evidence the report is carrying.
+    expect(integritySpy).toHaveBeenCalledWith(expect.anything(), {
+      full: true,
+    });
     expect(diagnostics.integrity).toBe("ok");
   });
 

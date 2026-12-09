@@ -37,6 +37,16 @@ describe("checkIntegrity", () => {
     expect(checkIntegrity(db)).toBe("ok");
   });
 
+  test("defaults to the cheap quick_check and runs the full check on demand", () => {
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, value TEXT)");
+    const pragmaSpy = vi.spyOn(db, "pragma");
+    expect(checkIntegrity(db)).toBe("ok");
+    expect(checkIntegrity(db, { full: true })).toBe("ok");
+    const pragmas = pragmaSpy.mock.calls.map((call) => call[0]);
+    expect(pragmas).toContain("quick_check");
+    expect(pragmas).toContain("integrity_check");
+  });
+
   test("reports the complaint instead of throwing on a broken schema lookup", () => {
     // A closed database cannot be integrity-checked; the result, not an
     // exception, is what callers record.

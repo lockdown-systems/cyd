@@ -205,6 +205,21 @@ function sensitiveOf(error: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * Merge extra fields into a DiagnosticError's shareable diagnostics, in
+ * place. For errors that were already wrapped deeper in the call stack
+ * (e.g. by withArchiveDiagnostics) and now need one more fact attached by
+ * the layer that knows it.
+ */
+export function mergeDiagnostics(
+  error: unknown,
+  extra: Record<string, unknown>,
+): void {
+  if (error instanceof DiagnosticError) {
+    Object.assign(error.diagnostics, extra);
+  }
+}
+
+/**
  * Serialize an error for the IPC boundary. The renderer reconstructs it with
  * parsePackagedException. `extra` is merged over any diagnostics the error
  * carries itself; `sensitive` likewise merges over the error's own private

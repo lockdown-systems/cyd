@@ -80,13 +80,14 @@ export class XAccountController extends BaseAccountController<XProgress> {
   // invalidation.
   private observedGraphqlQueryIDs: Record<string, string> = {};
 
-  // Result of the last `PRAGMA integrity_check` run when the database was
+  // Result of the last `PRAGMA quick_check` run when the database was
   // opened ("ok", or SQLite's complaint). Attached to archive-build failure
-  // reports so "database disk image is malformed" reports arrive with the
-  // check's own verdict attached.
+  // reports — alongside a full integrity_check run at failure time — so
+  // "database disk image is malformed" reports arrive with the check's own
+  // verdict attached.
   private dbIntegrity: string | null = null;
 
-  /** The last integrity_check result, or null if the database was never opened. */
+  /** The last quick_check result, or null if the database was never opened. */
   getDbIntegrity(): string | null {
     return this.dbIntegrity;
   }
@@ -246,13 +247,13 @@ export class XAccountController extends BaseAccountController<XProgress> {
 
     // Surface a corrupt database at open time instead of at the first query
     // that trips over it. The result rides along on archive-build failure
-    // reports; it never blocks opening the database. This scans the file, so
-    // it costs real time on large archives — it runs once per database open,
-    // not per query.
+    // reports; it never blocks opening the database. quick_check is the
+    // cheap variant (it stops at the first problem); the full
+    // integrity_check runs only when an archive build actually fails.
     this.dbIntegrity = checkIntegrity(this.db);
     if (this.dbIntegrity !== "ok") {
       log.error(
-        `XAccountController.initDB: integrity_check reported: ${this.dbIntegrity}`,
+        `XAccountController.initDB: quick_check reported: ${this.dbIntegrity}`,
       );
     }
 

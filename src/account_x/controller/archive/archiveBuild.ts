@@ -6,7 +6,8 @@ import log from "electron-log/main";
 import { getResourcesPath, getAccountDataPath } from "../../../util";
 import { saveArchive } from "../../archive";
 import { withArchiveDiagnostics } from "../../../fs_diagnostics";
-import { DiagnosticError } from "../../../shared/diagnostics";
+import { DiagnosticError, mergeDiagnostics } from "../../../shared/diagnostics";
+import { checkIntegrity } from "../../../database/integrity";
 import type { XAccountController } from "../../x_account_controller";
 
 export async function archiveBuild(
@@ -56,16 +57,15 @@ export async function archiveBuild(
     });
   } catch (error) {
     // Blow it up with full diagnostics attached: stage, file handle counts,
-    // target filesystem, and the database's last integrity_check result.
+    // target filesystem, and a fresh full integrity_check — the expensive
+    // scan is justified exactly here, where it is the evidence.
+    const integrity = controller.db
+      ? checkIntegrity(controller.db, { full: true })
+      : "not-run";
     if (error instanceof DiagnosticError) {
-      const integrity = controller.getDbIntegrity();
-      if (integrity && !error.diagnostics.integrity) {
-        error.diagnostics.integrity = integrity;
-      }
+      mergeDiagnostics(error, { integrity });
       throw error;
     }
-    throw withArchiveDiagnostics(error, stage, targetDir, {
-      integrity: controller.getDbIntegrity() ?? "not-run",
-    });
+    throw withArchiveDiagnostics(error, stage, targetDir, { integrity });
   }
 }
