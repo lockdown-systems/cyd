@@ -18,7 +18,18 @@ export {
   indexContentParsePage,
   indexContentCheckCompletion,
   indexContentProcessIteration,
+  timelineFailureReport,
+  reportTimelineFailure,
+  resetUnrecognizedTimelineGuard,
 } from "./helpers_shared";
+
+// Page-state fingerprinting for timeline failures
+export {
+  captureTimelineFingerprint,
+  blockingReason,
+  EMPTY_FINGERPRINT,
+} from "./page_state";
+export type { TimelineFingerprint } from "./page_state";
 
 // Job functions - currently still in parent jobs_index.ts
 // These will be split into separate files in future work

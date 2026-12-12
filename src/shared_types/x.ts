@@ -196,6 +196,14 @@ export type XIndexTimelineStats = {
   tweetEntries: number;
   // Tweet entries that produced a row in the database
   tweetsSaved: number;
+  // GraphQL responses the proxy captured, whether or not they were
+  // recognized. When Cyd sees posts on the page but zero of these, the
+  // timeline requests never reached the parser at all.
+  capturedResponses: number;
+  // Operation names seen, after sanitizing to /^[A-Za-z0-9_]{1,64}$/ and
+  // capping the list. "Seen but not recognized" is the fingerprint of X
+  // changing the operation names again.
+  seenOperations: string[];
 };
 
 export function emptyXIndexTimelineStats(): XIndexTimelineStats {
@@ -203,6 +211,8 @@ export function emptyXIndexTimelineStats(): XIndexTimelineStats {
     recognizedResponses: 0,
     tweetEntries: 0,
     tweetsSaved: 0,
+    capturedResponses: 0,
+    seenOperations: [],
   };
 }
 

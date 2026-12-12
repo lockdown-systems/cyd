@@ -95,6 +95,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexTweets(vm, 0);
@@ -402,6 +404,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 0,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexTweets(vm, 0);
@@ -409,11 +413,49 @@ describe("jobs_index.ts", () => {
       expect(result).toBe(false);
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
-        expect.objectContaining({ url: "https://x.com/testuser" }),
+        expect.objectContaining({
+          url: "https://x.com/testuser",
+          reason: "no_recognized_timeline_responses",
+          expected: expect.objectContaining({
+            operations: expect.arrayContaining(["UserOriginalsTimeline"]),
+          }),
+          fingerprint: expect.objectContaining({ markers: [] }),
+        }),
         expect.any(Object),
       );
       // It tried more than once before concluding
       expect(vi.mocked(vm.loadURLWithRateLimit).mock.calls.length).toBe(3);
+      expect(vm.finishJob).not.toHaveBeenCalled();
+    });
+
+    it("reports a blocking page without retrying it", async () => {
+      // A page X shows instead of the timeline: a sign-in wall, a
+      // "Something went wrong" page, a consent interstitial. Reloading does
+      // not help, so this stops without burning the retries.
+      vi.spyOn(vm, "safeExecuteJavaScript").mockResolvedValue({
+        success: true,
+        value: {
+          url: "https://x.com/testuser",
+          articles: 0,
+          sectionArticles: 0,
+          cellInnerDivs: 0,
+          emptyState: false,
+          markers: ["login_wall"],
+        },
+      });
+
+      const result = await IndexJobs.runJobIndexTweets(vm, 0);
+
+      expect(result).toBe(false);
+      expect(vm.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
+        expect.objectContaining({
+          reason: "blocked:login_wall",
+          fingerprint: expect.objectContaining({ markers: ["login_wall"] }),
+        }),
+        expect.any(Object),
+      );
+      expect(vi.mocked(vm.loadURLWithRateLimit).mock.calls.length).toBe(1);
       expect(vm.finishJob).not.toHaveBeenCalled();
     });
 
@@ -424,6 +466,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 20,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexLikes(vm, 0);
@@ -442,11 +486,15 @@ describe("jobs_index.ts", () => {
           recognizedResponses: 0,
           tweetEntries: 0,
           tweetsSaved: 0,
+          capturedResponses: 0,
+          seenOperations: [],
         })
         .mockResolvedValue({
           recognizedResponses: 1,
           tweetEntries: 20,
           tweetsSaved: 20,
+          capturedResponses: 0,
+          seenOperations: [],
         });
 
       const result = await IndexJobs.runJobIndexBookmarks(vm, 0);
@@ -471,6 +519,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexLikes(vm, 0);
@@ -627,6 +677,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexLikes(vm, 0);
@@ -738,6 +790,8 @@ describe("jobs_index.ts", () => {
         recognizedResponses: 1,
         tweetEntries: 0,
         tweetsSaved: 0,
+        capturedResponses: 0,
+        seenOperations: [],
       });
 
       const result = await IndexJobs.runJobIndexBookmarks(vm, 0);

@@ -341,6 +341,8 @@ export function mockElectronAPI() {
         recognizedResponses: 1,
         tweetEntries: 1,
         tweetsSaved: 1,
+        capturedResponses: 1,
+        seenOperations: ["UserOriginalsTimeline"],
       }),
       resetIndexTimelineStats: vi.fn().mockResolvedValue(undefined),
       getLatestResponseData: vi.fn().mockResolvedValue(""),

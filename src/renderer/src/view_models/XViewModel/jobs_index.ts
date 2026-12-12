@@ -9,7 +9,14 @@ import {
   indexContentParsePage,
   indexContentWaitForInitialLoad,
   indexContentProcessIteration,
+  timelineFailureReport,
+  resetUnrecognizedTimelineGuard,
+  type TimelineFailureReport,
 } from "./jobs_index/helpers_shared";
+import {
+  captureTimelineFingerprint,
+  blockingReason,
+} from "./jobs_index/page_state";
 
 // All helper functions have been moved to separate files in ./jobs_index/
 // - helpers_tweets.ts: Tweet-specific helpers
@@ -38,6 +45,8 @@ interface XIndexTimelineErrors {
   verify: AutomationErrorType;
   // X answered with nothing Cyd could read
   unreadable: AutomationErrorType;
+  // X served a page Cyd cannot get past, like a sign-in or verification wall
+  blocked: AutomationErrorType;
 }
 
 interface XIndexTimelineConfig {
@@ -48,23 +57,49 @@ interface XIndexTimelineConfig {
   countKey: string;
   failureStateKey: FailureState;
   errors: XIndexTimelineErrors;
+  // The timeline operations this job expects X to answer with, recorded in
+  // the error report when none of them arrive
+  expectedOperations: string[];
 }
 
 type XTimelineRouteResult =
   | { status: "done" }
   // X answered with nothing Cyd could read, so this route is worth another try
-  | { status: "unreadable" }
+  | { status: "unreadable"; report: TimelineFailureReport }
   // A rate limit was waited out, so this route is worth another try. Not a
   // failed attempt: waiting and resuming is what a rate limit asks for.
   | { status: "rateLimited" }
   // The job is over, with or without an automation error having been raised
   | { status: "stop"; errorTriggered: boolean };
 
+// Build the report for a timeline Cyd could not read, and say whether the
+// fingerprint looks like a blocking page rather than just an unreadable one.
+async function timelineUnreadableResult(
+  vm: XViewModel,
+  route: XTimelineRoute,
+  config: XIndexTimelineConfig,
+): Promise<XTimelineRouteResult> {
+  const report = await timelineFailureReport(vm, {
+    url: route.url,
+    expectedOperations: config.expectedOperations,
+  });
+  if (blockingReason(report.fingerprint)) {
+    // A blocking page will not resolve by reloading it; report and stop.
+    await vm.error(config.errors.blocked, report, {
+      currentURL: vm.webview?.getURL(),
+    });
+    return { status: "stop", errorTriggered: true };
+  }
+  return { status: "unreadable", report };
+}
+
 async function routeResultFromOutcome(
   vm: XViewModel,
+  route: XTimelineRoute,
+  config: XIndexTimelineConfig,
 ): Promise<XTimelineRouteResult> {
   return (await indexContentCheckOutcome(vm)) == "unreadable"
-    ? { status: "unreadable" }
+    ? timelineUnreadableResult(vm, route, config)
     : { status: "done" };
 }
 
@@ -78,12 +113,29 @@ async function indexTimelineRoute(
   // Each route is judged on the responses it produces itself
   await window.electron.X.resetIndexTimelineStats(vm.account.id);
   await window.electron.X.resetThereIsMore(vm.account.id);
+  resetUnrecognizedTimelineGuard(vm);
   (vm.progress as Record<string, unknown>)[config.progressKey] = false;
 
   await vm.waitForPause();
   await window.electron.X.resetRateLimitInfo(vm.account.id);
   await vm.loadURLWithRateLimit(route.url, route.expectedURLs ?? []);
   await vm.sleep(2000);
+
+  // If X answered with a page Cyd cannot get past — a sign-in wall, a
+  // "Something went wrong" page, a consent interstitial — stop here rather
+  // than scroll a page that will never contain a timeline.
+  const fingerprint = await captureTimelineFingerprint(vm);
+  if (blockingReason(fingerprint)) {
+    const report = await timelineFailureReport(vm, {
+      url: route.url,
+      expectedOperations: config.expectedOperations,
+      fingerprint,
+    });
+    await vm.error(config.errors.blocked, report, {
+      currentURL: vm.webview?.getURL(),
+    });
+    return { status: "stop", errorTriggered: true };
+  }
 
   // Does the page say it is empty? X shows a marker on likes, bookmarks, and
   // reposts, but not on the profile timeline.
@@ -121,7 +173,7 @@ async function indexTimelineRoute(
     if (!parseResult.success) {
       return { status: "stop", errorTriggered: true };
     }
-    return routeResultFromOutcome(vm);
+    return routeResultFromOutcome(vm, route, config);
   }
 
   // Main indexing loop
@@ -133,6 +185,10 @@ async function indexTimelineRoute(
       parseErrorType: config.errors.parse,
       verifyErrorType: config.errors.verify,
       progressKey: config.progressKey,
+      unreadableErrorType: config.errors.unreadable,
+      blockedErrorType: config.errors.blocked,
+      expectedOperations: config.expectedOperations,
+      routeUrl: route.url,
     });
 
     if (!iterationResult.shouldContinue) {
@@ -150,7 +206,7 @@ async function indexTimelineRoute(
 
   // The timeline was walked to the end. If X never answered with a timeline
   // Cyd could read, the run saved nothing and would otherwise report success.
-  return routeResultFromOutcome(vm);
+  return routeResultFromOutcome(vm, route, config);
 }
 
 // Save everything on each of a category's timelines
@@ -175,7 +231,12 @@ async function runIndexTimelineJob(
 
   let errorTriggered = false;
   for (const route of config.routes) {
-    let result: XTimelineRouteResult = { status: "unreadable" };
+    // Always overwritten by the first iteration; the initial value only
+    // satisfies the compiler for a loop that never runs.
+    let result: XTimelineRouteResult = {
+      status: "stop",
+      errorTriggered: false,
+    };
     let attempts = 0;
     let rateLimitWaits = 0;
     while (
@@ -220,11 +281,9 @@ async function runIndexTimelineJob(
     if (result.status === "unreadable") {
       // Finishing cleanly here would report success having saved nothing, and
       // automated error reports are the only way an outage is noticed at all.
-      await vm.error(
-        config.errors.unreadable,
-        { url: route.url },
-        { currentURL: vm.webview?.getURL() },
-      );
+      await vm.error(config.errors.unreadable, result.report, {
+        currentURL: vm.webview?.getURL(),
+      });
       errorTriggered = true;
       break;
     }
@@ -276,7 +335,14 @@ export async function runJobIndexTweets(
       parse: AutomationErrorType.x_runJob_indexTweets_ParseTweetsError,
       verify: AutomationErrorType.x_runJob_indexTweets_VerifyThereIsNoMoreError,
       unreadable: AutomationErrorType.x_runJob_indexTweets_TimelineUnreadable,
+      blocked: AutomationErrorType.x_runJob_indexTweets_TimelineBlocked,
     },
+    expectedOperations: [
+      "UserOriginalsTimeline",
+      "UserRepliesTimeline",
+      "UserRepostsTimeline",
+      "UserTweetsAndReplies",
+    ],
   });
 }
 
@@ -310,7 +376,9 @@ export async function runJobIndexLikes(
       parse: AutomationErrorType.x_runJob_indexLikes_ParseTweetsError,
       verify: AutomationErrorType.x_runJob_indexLikes_VerifyThereIsNoMoreError,
       unreadable: AutomationErrorType.x_runJob_indexLikes_TimelineUnreadable,
+      blocked: AutomationErrorType.x_runJob_indexLikes_TimelineBlocked,
     },
+    expectedOperations: ["Likes"],
   });
 }
 
@@ -341,7 +409,9 @@ export async function runJobIndexBookmarks(
         AutomationErrorType.x_runJob_indexBookmarks_VerifyThereIsNoMoreError,
       unreadable:
         AutomationErrorType.x_runJob_indexBookmarks_TimelineUnreadable,
+      blocked: AutomationErrorType.x_runJob_indexBookmarks_TimelineBlocked,
     },
+    expectedOperations: ["Bookmarks"],
   });
 }
 
