@@ -28,7 +28,16 @@ export abstract class BaseAccountController<TProgress = unknown> {
     this.accountID = accountID;
     this.refreshAccount();
 
-    // Monitor web request metadata
+    // Monitor web request metadata.
+    //
+    // Electron 44.4.3 (Cyd 1.2.4) null-derefs in
+    // network::mojom::DataPipeGetterProxy::Clone while copying a Blob upload
+    // into this observer event (electron/electron#55085). Registering the
+    // listener is enough; the crash is in Electron, before the callback.
+    // That is the access violation at address 0x8 (Windows fault offset
+    // 0x411322b in Cyd.exe). It races the network service, so an X job dies
+    // at a random point, and a delete job leaves reloadUserStats set so the
+    // next launch loads X and crashes again. Fixed in Electron 44.10.0.
     const ses = session.fromPartition(`persist:account-${this.accountID}`);
     ses.webRequest.onSendHeaders((details) => {
       this.handleCookieTracking(details);
