@@ -4,7 +4,6 @@ import {
   getBuildConfig,
   getBuildDefine,
   external,
-  pluginHotRestart,
 } from "./vite.base.config.mjs";
 
 // https://vitejs.dev/config
@@ -23,7 +22,6 @@ export default defineConfig((env) => {
         external,
       },
     },
-    plugins: [pluginHotRestart("restart")],
     define,
     resolve: {
       // Load the Node.js entry.

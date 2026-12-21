@@ -186,8 +186,10 @@ async function main() {
       (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9),
   );
 
-  // Allowlist
-  const allowlist = parseAllowlist();
+  // Allowlist (match GHSA ids case-insensitively)
+  const allowlist = Object.fromEntries(
+    Object.entries(parseAllowlist()).map(([k, v]) => [k.toUpperCase(), v]),
+  );
   const ignored = [];
   const activeVulns = uniqueVulns.filter((f) => {
     if (allowlist[f.ghsa]) {

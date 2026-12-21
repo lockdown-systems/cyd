@@ -63,8 +63,7 @@ const dismissed = ref(false);
           {{ t("app.updates.errorWithAutomaticUpdate") }}
           <a href="#" @click="openURL('https://cyd.social/download/')">{{
             t("app.updates.fromWebsite")
-          }}</a
-          >.
+          }}</a>.
         </template>
       </template>
     </p>

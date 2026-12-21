@@ -212,8 +212,7 @@ onMounted(async () => {
 
             <p>
               Your X archive is stored locally on your computer at
-              <code>{{ archivePath }}</code
-              >.
+              <code>{{ archivePath }}</code>.
             </p>
           </div>
         </div>
@@ -232,8 +231,7 @@ onMounted(async () => {
 
             <p>
               Your X archive is stored locally on your computer at
-              <code>{{ archivePath }}</code
-              >.
+              <code>{{ archivePath }}</code>.
             </p>
           </div>
         </div>

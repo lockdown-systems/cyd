@@ -93,8 +93,7 @@ const buttonProps = computed(() => ({
               }}</small>
             </li>
             <li>
-              <strong>{{ t("import.proveYourIdentity") }}</strong
-              ><br />
+              <strong>{{ t("import.proveYourIdentity") }}</strong><br />
               <small class="text-muted">{{
                 t("import.proveIdentityDescription")
               }}</small>
@@ -103,13 +102,11 @@ const buttonProps = computed(() => ({
               <strong>{{ t("import.clickRequestArchive") }}</strong>
             </li>
             <li>
-              <strong>{{ t("import.bePatient") }}</strong
-              ><br />
+              <strong>{{ t("import.bePatient") }}</strong><br />
               <small class="text-muted">{{ t("import.waitForArchive") }}</small>
             </li>
             <li>
-              <strong>{{ t("import.downloadZipFile") }}</strong
-              ><br />
+              <strong>{{ t("import.downloadZipFile") }}</strong><br />
               <small class="text-muted">{{
                 t("import.afterFollowingSteps")
               }}</small>
