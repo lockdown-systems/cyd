@@ -142,15 +142,18 @@ function removeCodeSignatures(dir: string) {
   });
 }
 
-// better-sqlite3 ships a prebuild for every platform in its npm package
-// (prebuilds/<platform>-<arch>.node). Squirrel's signing step tries to sign
-// every *.node file it finds in the app and fails on Mach-O/ELF binaries, so
-// drop the prebuilds that don't match the platform being packaged. All arches
-// of the target platform are kept so universal macOS builds and win32/arm64
-// keep working; on Linux the linuxmusl builds are kept too.
+// better-sqlite3 ships a prebuild for every platform and architecture in its
+// npm package (prebuilds/<platform>-<arch>.node). Build tooling chokes on the
+// ones that don't belong in the target package: Squirrel's signtool rejects
+// Mach-O/ELF binaries on Windows, and rpmbuild's brp-strip can't parse
+// foreign-arch ELFs on Linux. Keep only the prebuilds for the target
+// platform. On Linux and Windows only the target architecture is kept; on
+// darwin both architectures are kept because universal builds merge the
+// separately packaged x64 and arm64 apps and require the same files in both.
 function stripForeignPrebuilds(
   buildPath: string,
   platform: "linux" | "win32" | "darwin" | "mas",
+  arch: string,
 ) {
   const prebuildsDir = path.join(
     buildPath,
@@ -160,16 +163,26 @@ function stripForeignPrebuilds(
   );
   if (!fs.existsSync(prebuildsDir)) return;
 
-  const keepPrefixes =
-    platform === "linux"
-      ? ["linux-", "linuxmusl-"]
-      : platform === "win32"
-        ? ["win32-"]
-        : ["darwin-"]; // darwin and mas
+  const archSuffix =
+    arch === "x64" || arch === "arm64" ? `-${arch}.node` : null;
+  const keep = (file: string): boolean => {
+    if (platform === "linux") {
+      if (archSuffix === null) {
+        return file.startsWith("linux-") || file.startsWith("linuxmusl-");
+      }
+      return file === `linux${archSuffix}` || file === `linuxmusl${archSuffix}`;
+    }
+    if (platform === "win32") {
+      if (archSuffix === null) return file.startsWith("win32-");
+      return file === `win32${archSuffix}`;
+    }
+    // darwin and mas: keep both architectures; universal merges need both.
+    return file.startsWith("darwin-");
+  };
 
   for (const file of fs.readdirSync(prebuildsDir)) {
     if (!file.endsWith(".node")) continue;
-    if (keepPrefixes.some((prefix) => file.startsWith(prefix))) continue;
+    if (keep(file)) continue;
     fs.rmSync(path.join(prebuildsDir, file));
     console.log(`Removed foreign-platform prebuild: ${file}`);
   }
@@ -251,6 +264,18 @@ if (process.env.MACOS_RELEASE === "true") {
       : "",
     teamId: "G762K6CH36",
   };
+} else if (os.platform() === "darwin") {
+  // Unsigned local builds: ad-hoc sign so universal builds package. Electron's
+  // arm64 dist is linker-signed while its x64 dist is not; without a signing
+  // identity the fuses plugin re-signs the arm64 slice, and packager's
+  // post-merge re-seal then refuses to preserve metadata from the resulting
+  // fat binaries ("code object is not signed at all"). Ad-hoc signing keeps
+  // both slices consistently signed. Publish builds use the real identity above.
+  // See electron/packager#1952.
+  osxSign = {
+    identity: "-",
+    identityValidation: false,
+  };
 }
 
 const config: ForgeConfig = {
@@ -275,8 +300,29 @@ const config: ForgeConfig = {
     ignore: (file: string) => {
       if (!file) return false;
       if (file.startsWith("/.vite")) return false;
+      // DMG-making toolchain (appdmg and its dependencies) is only used by
+      // MakerDMG on the host at package time; the app never loads it, and its
+      // arm64-only Mach-O binaries are byte-identical in both arch builds,
+      // which breaks the universal binary merge.
+      if (
+        [
+          "/node_modules/appdmg",
+          "/node_modules/macos-alias",
+          "/node_modules/fs-xattr",
+          "/node_modules/ds-store",
+        ].some((p) => file === p || file.startsWith(`${p}/`))
+      ) {
+        return true;
+      }
       if (file.startsWith("/node_modules")) return false;
       return true;
+    },
+    // better-sqlite3 ships the same prebuilt darwin-x64 and darwin-arm64
+    // binaries in the npm tarball, so both arch builds contain byte-identical
+    // Mach-O files. They are N-API and correct as-is; let the universal merger
+    // keep them instead of "lipo"-ing (or erroring on) them.
+    osxUniversal: {
+      x64ArchFiles: "**/better-sqlite3/prebuilds/*.node",
     },
     icon: path.join(assetsPath, "icon"),
     beforeAsar: [
@@ -408,11 +454,12 @@ const config: ForgeConfig = {
       buildPath,
       electronVersion,
       platform,
-      _arch,
+      arch,
     ) => {
-      // Drop prebuilds for other platforms: Squirrel signs every *.node
-      // file in the app and rejects Mach-O/ELF binaries.
-      stripForeignPrebuilds(buildPath, platform);
+      // Drop prebuilds for other platforms/architectures. Windows: Squirrel
+      // signs every *.node file and rejects Mach-O/ELF binaries. Linux:
+      // rpmbuild's brp-strip can't parse foreign-arch ELFs.
+      stripForeignPrebuilds(buildPath, platform, arch);
 
       // Delete pre-existing code signatures from the app bundle, as this prevents the unversal binary from merging correctly
       if (platform !== "darwin") {
