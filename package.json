@@ -12,6 +12,7 @@
     "rebuild-clean": "rm -rf node_modules/better-sqlite3/build && npx electron-rebuild --force --only better-sqlite3",
     "postinstall": "node scripts/postinstall.js",
     "start": "electron-forge start",
+    "start:no-sandbox": "electron-forge start -- --no-sandbox --disable-gpu",
     "dev": "electron-forge start",
     "finish-oauth": "node ./scripts/finish-oauth.mjs",
     "make-local": "node ./scripts/make.js make local",

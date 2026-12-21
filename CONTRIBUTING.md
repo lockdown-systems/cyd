@@ -48,8 +48,8 @@ Fix it one of these ways:
 2. Make the bundled sandbox helper setuid root (must be redone after reinstalling Electron):
    `sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox`
 3. Run without the sandbox, e.g. in containers and other environments without a usable sandbox:
-   `npm run start -- -- --no-sandbox --disable-gpu`
-   (`--disable-gpu` is needed on machines without a working GPU/GPU driver. This trades away Chromium's sandbox — fine for local development in disposable environments, not for running untrusted content.)
+   `npm run start:no-sandbox`
+   (This trades away Chromium's sandbox — fine for local development in disposable environments, not for running untrusted content. The default `npm start` keeps the sandbox enabled, as it should on normal desktops.)
 
 ## Getting started
 
