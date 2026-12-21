@@ -31,6 +31,26 @@ On Debian and Ubuntu:
 sudo apt-get install -y build-essential python3
 ```
 
+Additionally, on Ubuntu 24.04 and later (including derivatives with AppArmor
+restrictions on unprivileged user namespaces, e.g. `kernel.apparmor_restrict_unprivileged_userns=1`),
+the Electron app may crash on startup with:
+
+```
+[FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc] The SUID sandbox
+helper binary was found, but is not configured correctly.
+```
+
+Fix it one of these ways:
+
+1. Allow unprivileged user namespaces (affects the whole system):
+   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`
+   (persist by adding `kernel.apparmor_restrict_unprivileged_userns = 0` to a file in `/etc/sysctl.d/`)
+2. Make the bundled sandbox helper setuid root (must be redone after reinstalling Electron):
+   `sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox`
+3. Run without the sandbox, e.g. in containers and other environments without a usable sandbox:
+   `npm run start -- -- --no-sandbox --disable-gpu`
+   (`--disable-gpu` is needed on machines without a working GPU/GPU driver. This trades away Chromium's sandbox — fine for local development in disposable environments, not for running untrusted content.)
+
 ## Getting started
 
 Install dependencies:
