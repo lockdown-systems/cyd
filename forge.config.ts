@@ -247,13 +247,14 @@ const config: ForgeConfig = {
     },
     icon: path.join(assetsPath, "icon"),
     beforeAsar: [
-      // Copy the config.json file to the resources path
-      (_buildPath, _electronVersion, _platform, _arch, callback) => {
+      // Copy the config.json file to the build path so it can be bundled
+      // via extraResource. Packager >= 15 hooks take a single HookFunctionArgs
+      // object and return void | Promise<void> (no callback).
+      () => {
         const cydEnv = process.env.CYD_ENV || "prod";
         const cydConfigPath = path.join(__dirname, "config", `${cydEnv}.json`);
         const cydConfigDestPath = path.join(buildPath, "config.json");
         fs.copyFileSync(cydConfigPath, cydConfigDestPath);
-        callback();
       },
     ],
     extraResource: [
