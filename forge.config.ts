@@ -142,6 +142,39 @@ function removeCodeSignatures(dir: string) {
   });
 }
 
+// better-sqlite3 ships a prebuild for every platform in its npm package
+// (prebuilds/<platform>-<arch>.node). Squirrel's signing step tries to sign
+// every *.node file it finds in the app and fails on Mach-O/ELF binaries, so
+// drop the prebuilds that don't match the platform being packaged. All arches
+// of the target platform are kept so universal macOS builds and win32/arm64
+// keep working; on Linux the linuxmusl builds are kept too.
+function stripForeignPrebuilds(
+  buildPath: string,
+  platform: "linux" | "win32" | "darwin" | "mas",
+) {
+  const prebuildsDir = path.join(
+    buildPath,
+    "node_modules",
+    "better-sqlite3",
+    "prebuilds",
+  );
+  if (!fs.existsSync(prebuildsDir)) return;
+
+  const keepPrefixes =
+    platform === "linux"
+      ? ["linux-", "linuxmusl-"]
+      : platform === "win32"
+        ? ["win32-"]
+        : ["darwin-"]; // darwin and mas
+
+  for (const file of fs.readdirSync(prebuildsDir)) {
+    if (!file.endsWith(".node")) continue;
+    if (keepPrefixes.some((prefix) => file.startsWith(prefix))) continue;
+    fs.rmSync(path.join(prebuildsDir, file));
+    console.log(`Removed foreign-platform prebuild: ${file}`);
+  }
+}
+
 // The scheme a Bluesky authorization comes back on. It is derived rather than
 // spelled out, because the app matches incoming callbacks against the same
 // derivation: the two disagreeing is what broke the callback in #699.
@@ -370,7 +403,6 @@ const config: ForgeConfig = {
     }),
   ],
   hooks: {
-    // Delete pre-existing code signatures from the app bundle, as this prevents the unversal binary from merging correctly
     packageAfterPrune: async (
       forgeConfig,
       buildPath,
@@ -378,6 +410,11 @@ const config: ForgeConfig = {
       platform,
       _arch,
     ) => {
+      // Drop prebuilds for other platforms: Squirrel signs every *.node
+      // file in the app and rejects Mach-O/ELF binaries.
+      stripForeignPrebuilds(buildPath, platform);
+
+      // Delete pre-existing code signatures from the app bundle, as this prevents the unversal binary from merging correctly
       if (platform !== "darwin") {
         return;
       }
