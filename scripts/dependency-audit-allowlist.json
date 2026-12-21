@@ -1,0 +1,3 @@
+{
+  "$comment": "Advisories to ignore during the monthly dependency audit, keyed by GHSA id. Every entry MUST include a reason and the condition for removing it. Remove the entry as soon as a fixed version is available upstream — the audit fails forever on a stale allowlisted vulnerability otherwise. Example: \"GHSA-xxxx-yyyy-zzzz\": \"No fix released upstream (transitive via foo). Remove when foo adopts bar >= 2.\""
+}
