@@ -608,8 +608,7 @@ onMounted(async () => {
                     openURL('https://docs.cyd.social/docs/x/tips/ghost-likes')
                   "
                 >
-                  {{ t("wizard.readMore") }}</a
-                >.
+                  {{ t("wizard.readMore") }}</a>.
               </small>
             </div>
           </div>

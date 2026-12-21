@@ -161,8 +161,7 @@ onMounted(async () => {
                       )
                     "
                   >
-                    {{ t("wizard.readMore") }}</a
-                  >.
+                    {{ t("wizard.readMore") }}</a>.
                 </small>
               </div>
             </div>
@@ -211,8 +210,7 @@ onMounted(async () => {
                       )
                     "
                   >
-                    {{ t("wizard.readMore") }}</a
-                  >.
+                    {{ t("wizard.readMore") }}</a>.
                 </small>
               </div>
             </div>
@@ -289,8 +287,7 @@ onMounted(async () => {
                       )
                     "
                   >
-                    {{ t("wizard.readMore") }}</a
-                  >.
+                    {{ t("wizard.readMore") }}</a>.
                 </small>
               </div>
             </div>

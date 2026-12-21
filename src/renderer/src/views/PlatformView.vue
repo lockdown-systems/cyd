@@ -175,8 +175,9 @@ const currentJobsLength = computed(() => props.currentJobs.length);
           v-if="config.urls.u2fDocs"
           href="#"
           @click="openURL(config.urls.u2fDocs)"
-          >{{ t("platform.readMore") }}</a
-        ><span v-if="config.urls.u2fDocs">.</span>
+          >{{ t("platform.readMore") }}</a><span v-if="config.urls.u2fDocs"
+          >.</span
+        >
       </p>
 
       <AutomationNotice v-bind="automationNoticeProps" />

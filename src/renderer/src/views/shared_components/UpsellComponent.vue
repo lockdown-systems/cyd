@@ -123,10 +123,11 @@ onUnmounted(async () => {
             t("upsell.openSource")
           }}</a>
           and made by a
-          <a href="#" @click="collectiveClicked">{{ t("upsell.collective") }}</a
-          >. {{ t("upsell.thanksForPremium") }} If you'd like to support us even
-          more, <a href="#" @click="donateClicked">{{ t("upsell.donation") }}</a
-          >.
+          <a href="#" @click="collectiveClicked">{{
+            t("upsell.collective")
+          }}</a>. {{ t("upsell.thanksForPremium") }} If you'd like to support us
+          even more,
+          <a href="#" @click="donateClicked">{{ t("upsell.donation") }}</a>.
         </template>
         <template v-else>
           Cyd is
@@ -134,16 +135,16 @@ onUnmounted(async () => {
             t("upsell.openSource")
           }}</a>
           and made by a
-          <a href="#" @click="collectiveClicked">{{ t("upsell.collective") }}</a
-          >. {{ t("upsell.thanksForPremium") }}
+          <a href="#" @click="collectiveClicked">{{
+            t("upsell.collective")
+          }}</a>. {{ t("upsell.thanksForPremium") }}
           {{ t("upsell.premiumForTeamsQuestion") }}
           <a
             href="#"
             @click="openURL('https://docs.cyd.social/docs/cyd-for-teams/intro')"
-            >{{ t("upsell.teamsLink") }}</a
-          >. {{ t("upsell.andIfYouLikeToSupport") }}
-          <a href="#" @click="donateClicked">{{ t("upsell.donation") }}</a
-          >.
+            >{{ t("upsell.teamsLink") }}</a>.
+          {{ t("upsell.andIfYouLikeToSupport") }}
+          <a href="#" @click="donateClicked">{{ t("upsell.donation") }}</a>.
         </template>
       </p>
     </div>
@@ -169,8 +170,7 @@ onUnmounted(async () => {
               and made by a
               <a href="#" @click="collectiveClicked">{{
                 t("upsell.collective")
-              }}</a
-              >. {{ t("upsell.waysToSupport") }}
+              }}</a>. {{ t("upsell.waysToSupport") }}
             </p>
           </div>
         </div>
