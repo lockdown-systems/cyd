@@ -437,14 +437,25 @@ const config: ForgeConfig = {
       region: "sfo3",
       folder: process.env.CYD_ENV,
       public: true,
-      keyResolver: (filename: string, platform: string, arch: string) => {
+      // electron-forge >= 8 calls keyResolver with a single options object,
+      // not positional (fileName, platform, arch) arguments.
+      keyResolver: ({
+        fileName,
+        platform,
+        arch,
+      }: {
+        fileName: string;
+        platform: string;
+        arch: string;
+        version: string;
+      }) => {
         if (platform == "win32") {
           platform = "windows";
         }
         if (platform == "darwin") {
           platform = "macos";
         }
-        return `cyd/${process.env.CYD_ENV}/${platform}/${arch}/${filename}`;
+        return `cyd/${process.env.CYD_ENV}/${platform}/${arch}/${fileName}`;
       },
     }),
   ],
