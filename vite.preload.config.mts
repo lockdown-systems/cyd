@@ -1,10 +1,6 @@
 import type { ConfigEnv, UserConfig } from "vite";
 import { defineConfig, mergeConfig } from "vite";
-import {
-  getBuildConfig,
-  external,
-  pluginHotRestart,
-} from "./vite.base.config.mjs";
+import { getBuildConfig, external } from "./vite.base.config.mjs";
 
 // https://vitejs.dev/config
 export default defineConfig((env) => {
@@ -26,7 +22,6 @@ export default defineConfig((env) => {
         },
       },
     },
-    plugins: [pluginHotRestart("reload")],
   };
 
   return mergeConfig(getBuildConfig(forgeEnv), config);
