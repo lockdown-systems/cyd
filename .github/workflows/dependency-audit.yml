@@ -1,0 +1,67 @@
+name: Dependency audit
+
+on:
+  schedule:
+    # 15th of every month at 10:00 UTC
+    - cron: "0 10 15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+          cache: "npm"
+
+      - name: Install dependencies (no scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Run dependency audit
+        id: audit
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/dependency-audit.mjs --out dependency-audit-findings.md
+
+      - name: Open or update findings issue
+        if: always() && steps.audit.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TITLE="Dependency audit findings — $(date -u +'%B %Y')"
+          if [ -s dependency-audit-findings.md ]; then
+            cat dependency-audit-findings.md > issue-body.md
+          else
+            echo "The dependency audit run failed before writing a findings report. See the workflow run for logs." > issue-body.md
+          fi
+          {
+            echo ""
+            echo "[Audit run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+            echo ""
+            echo "_(This was written by an LLM.)_"
+          } >> issue-body.md
+          EXISTING=$(gh issue list --state open --search "Dependency audit findings in:title" --json number,title \
+            --jq '.[] | "\(.number)\t\(.title)"' | awk -F '\t' -v t="$TITLE" '$2 == t { print $1; exit }')
+          if [ -n "$EXISTING" ]; then
+            echo "Commenting on existing issue #$EXISTING"
+            gh issue comment "$EXISTING" --body-file issue-body.md
+          else
+            echo "Creating new issue"
+            gh issue create --title "$TITLE" --body-file issue-body.md
+          fi
+
+      - name: Fail the job on findings
+        if: always() && steps.audit.outcome == 'failure'
+        run: exit 1
