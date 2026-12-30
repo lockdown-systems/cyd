@@ -172,7 +172,7 @@ describe("helpers_shared.ts", () => {
       expect(vm.waitForRateLimit).not.toHaveBeenCalled();
     });
 
-    it("should return failure after 3 unsuccessful tries", async () => {
+    it("should return failure after 3 unsuccessful tries for transient 500 errors", async () => {
       const mockDeleteFn = vi
         .fn()
         .mockResolvedValue(mockDeleteMutationResult(500));
@@ -193,8 +193,21 @@ describe("helpers_shared.ts", () => {
         bodyKeys: null,
         errorCodes: null,
         networkError: false,
+        deleteFailure: {
+          exceptionName: null,
+          timedOut: false,
+          aborted: false,
+          responseReceived: true,
+          requestHostPath: null,
+          operation: null,
+          operationId: null,
+          httpStatus: 500,
+          errorSummary: "HTTP 500",
+        },
       });
       expect(mockDeleteFn).toHaveBeenCalledTimes(3);
+      // Sleeps only between retries, not after the final failed attempt
+      expect(vm.sleep).toHaveBeenCalledTimes(2);
     });
 
     it("should surface rate-limit headers and body shape from the final attempt", async () => {
@@ -222,7 +235,131 @@ describe("helpers_shared.ts", () => {
         bodyKeys: ["errors"],
         errorCodes: [131],
         networkError: false,
+        deleteFailure: {
+          exceptionName: null,
+          timedOut: false,
+          aborted: false,
+          responseReceived: true,
+          requestHostPath: null,
+          operation: null,
+          operationId: null,
+          httpStatus: 503,
+          errorSummary: "HTTP 503 (codes: 131)",
+        },
       });
+    });
+
+    it.each([
+      {
+        label: "HTTP 400",
+        response: mockDeleteMutationResult(400),
+        expectedStatus: 400,
+        expectedHttpStatus: 400,
+      },
+      {
+        label: "HTTP 401",
+        response: mockDeleteMutationResult(401),
+        expectedStatus: 401,
+        expectedHttpStatus: 401,
+      },
+      {
+        label: "HTTP 403",
+        response: mockDeleteMutationResult(403),
+        expectedStatus: 403,
+        expectedHttpStatus: 403,
+      },
+      {
+        label: "HTTP 404",
+        response: mockDeleteMutationResult(404),
+        expectedStatus: 404,
+        expectedHttpStatus: 404,
+      },
+      {
+        label: "HTTP 200 GraphQL error",
+        response: mockDeleteMutationResult(200, {
+          bodyKeys: ["errors", "data"],
+          errorCodes: [37],
+          hasGraphqlErrors: true,
+        }),
+        expectedStatus: 200,
+        expectedHttpStatus: 200,
+      },
+      {
+        label: "WebviewUnavailable",
+        response: mockDeleteMutationResult(0, {
+          networkError: false,
+          deleteFailure: {
+            exceptionName: "WebviewUnavailable",
+            errorSummary: "WebviewUnavailable: Webview is not available",
+          },
+        }),
+        expectedStatus: 0,
+        expectedHttpStatus: null,
+      },
+    ])(
+      "should stop retrying immediately on non-transient $label",
+      async ({ response, expectedStatus, expectedHttpStatus }) => {
+        const mockDeleteFn = vi.fn().mockResolvedValue(response);
+        vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
+
+        const result = await DeleteHelpers.deleteContentRetryLoop(
+          vm,
+          mockDeleteFn,
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.statusCode).toBe(expectedStatus);
+        expect(result.diagnostics.attempts).toBe(1);
+        expect(result.diagnostics.deleteFailure.httpStatus).toBe(
+          expectedHttpStatus,
+        );
+        expect(mockDeleteFn).toHaveBeenCalledTimes(1);
+        expect(vm.sleep).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should retry transient timeouts (status 0 and HTTP 408) and preserve null httpStatus on status 0", async () => {
+      vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
+
+      const timeoutFn = vi.fn().mockResolvedValue(
+        mockDeleteMutationResult(0, {
+          networkError: true,
+          deleteFailure: {
+            exceptionName: "TimeoutError",
+            timedOut: true,
+            aborted: true,
+            errorSummary: "TimeoutError: signal timed out",
+          },
+        }),
+      );
+      const timeoutResult = await DeleteHelpers.deleteContentRetryLoop(
+        vm,
+        timeoutFn,
+      );
+      expect(timeoutResult.success).toBe(false);
+      expect(timeoutResult.statusCode).toBe(0);
+      expect(timeoutResult.diagnostics.attempts).toBe(3);
+      expect(timeoutResult.diagnostics.deleteFailure).toMatchObject({
+        exceptionName: "TimeoutError",
+        timedOut: true,
+        aborted: true,
+        responseReceived: false,
+        httpStatus: null,
+        errorSummary: "TimeoutError: signal timed out",
+      });
+      expect(timeoutFn).toHaveBeenCalledTimes(3);
+      expect(vm.sleep).toHaveBeenCalledTimes(2);
+
+      const retry408 = vi
+        .fn()
+        .mockResolvedValueOnce(mockDeleteMutationResult(408))
+        .mockResolvedValueOnce(mockDeleteMutationResult(200));
+      const recovered = await DeleteHelpers.deleteContentRetryLoop(
+        vm,
+        retry408,
+      );
+      expect(recovered.success).toBe(true);
+      expect(recovered.diagnostics.attempts).toBe(2);
     });
   });
 
@@ -265,22 +402,36 @@ describe("helpers_shared.ts", () => {
   });
 
   describe("deleteContentHandleFailure", () => {
-    it("should trigger error and update error count", async () => {
+    it("should trigger error with structured deleteFailure and update error count", async () => {
       vi.spyOn(vm, "syncProgress").mockResolvedValue(undefined);
       vm.progress.errorsOccured = 0;
+
+      const deleteFailure = {
+        exceptionName: "TimeoutError",
+        timedOut: true,
+        aborted: true,
+        responseReceived: false,
+        requestHostPath:
+          "x.com/i/api/graphql/nxpZCY2K-I6QoFHAHeojFQ/DeleteTweet",
+        operation: "DeleteTweet",
+        operationId: "nxpZCY2K-I6QoFHAHeojFQ",
+        httpStatus: null,
+        errorSummary: "TimeoutError: signal timed out",
+      };
 
       await DeleteHelpers.deleteContentHandleFailure(
         vm,
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
         {
-          statusCode: 500,
+          statusCode: 0,
           attempts: 3,
-          rateLimitRemaining: 12,
-          rateLimitReset: 1893456000,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
           retryAfter: null,
-          bodyKeys: ["errors"],
-          errorCodes: [88],
-          networkError: false,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: true,
+          deleteFailure,
         },
         { id: "123" },
         0,
@@ -289,14 +440,15 @@ describe("helpers_shared.ts", () => {
       expect(vm.error).toHaveBeenCalledWith(
         AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
         {
-          statusCode: 500,
+          statusCode: 0,
           attempts: 3,
-          rateLimitRemaining: 12,
-          rateLimitReset: 1893456000,
+          rateLimitRemaining: null,
+          rateLimitReset: null,
           retryAfter: null,
-          bodyKeys: ["errors"],
-          errorCodes: [88],
-          networkError: false,
+          bodyKeys: null,
+          errorCodes: null,
+          networkError: true,
+          deleteFailure,
         },
         { item: { id: "123" }, index: 0 },
         true,

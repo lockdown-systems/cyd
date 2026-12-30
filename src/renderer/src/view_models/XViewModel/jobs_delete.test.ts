@@ -12,6 +12,7 @@ import {
   createMockXViewModel,
   createMockTweetItem,
   mockDeleteMutationResult,
+  stubWebviewFetch,
 } from "./test_util";
 import { AutomationErrorType } from "../../automation_errors";
 import { TimeoutError } from "../BaseViewModel";
@@ -216,12 +217,145 @@ describe("jobs_delete.ts", () => {
           bodyKeys: null,
           errorCodes: null,
           networkError: false,
+          deleteFailure: {
+            exceptionName: null,
+            timedOut: false,
+            aborted: false,
+            responseReceived: true,
+            requestHostPath:
+              "x.com/i/api/graphql/nxpZCY2K-I6QoFHAHeojFQ/DeleteTweet",
+            operation: "DeleteTweet",
+            operationId: "nxpZCY2K-I6QoFHAHeojFQ",
+            httpStatus: 500,
+            errorSummary: "HTTP 500",
+          },
         },
         { item: mockDeleteTweetsData.tweets[0], index: 0 },
         true,
       );
       expect(vm.progress.errorsOccured).toBeGreaterThan(0);
       expect(vm.progress.tweetsDeleted).toBe(1); // Only second tweet deleted
+    });
+
+    it("should retry transient timeouts, stop early on 401 and GraphQL errors, and file scrubbed deleteFailure diagnostics end-to-end", async () => {
+      const tweets = [
+        createMockTweetItem({ id: "1", t: "Timeout tweet" }),
+        createMockTweetItem({ id: "2", t: "Unauthorized tweet" }),
+        createMockTweetItem({ id: "3", t: "GraphQL error tweet" }),
+      ];
+      mockElectron.X.deleteTweetsStart.mockResolvedValue({ tweets });
+      mockElectron.X.getCookie.mockResolvedValue("secret-ct0-token");
+      vi.mocked(vm.graphqlDelete).mockRestore();
+
+      const timeoutErr = new DOMException("signal timed out", "TimeoutError");
+      const fetchSpy = vi
+        .fn()
+        .mockRejectedValueOnce(timeoutErr)
+        .mockRejectedValueOnce(timeoutErr)
+        .mockRejectedValueOnce(timeoutErr)
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              errors: [
+                {
+                  code: 32,
+                  message:
+                    "Auth failed for @alice (alice@example.com) Bearer SUPERSECRETTOKEN ct0=0123456789abcdef0123456789abcdef",
+                },
+              ],
+            }),
+            { status: 401 },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              errors: [
+                {
+                  code: 37,
+                  message: "Authorization: Denied by access control",
+                },
+              ],
+              data: {},
+            }),
+            { status: 200 },
+          ),
+        );
+      stubWebviewFetch(vm.webview!, fetchSpy);
+
+      await DeleteJobs.runJobDeleteTweets(vm, 0);
+
+      // 3 attempts for timeout + 1 for 401 + 1 for HTTP 200 GraphQL error
+      expect(fetchSpy).toHaveBeenCalledTimes(5);
+      expect(vm.sleep).toHaveBeenCalledTimes(2);
+      expect(mockElectron.X.deleteTweet).not.toHaveBeenCalled();
+      expect(vm.progress.tweetsDeleted).toBe(0);
+      expect(vm.progress.errorsOccured).toBe(3);
+
+      expect(vm.error).toHaveBeenNthCalledWith(
+        1,
+        AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
+        expect.objectContaining({
+          statusCode: 0,
+          attempts: 3,
+          networkError: true,
+          deleteFailure: {
+            exceptionName: "TimeoutError",
+            timedOut: true,
+            aborted: true,
+            responseReceived: false,
+            requestHostPath:
+              "x.com/i/api/graphql/nxpZCY2K-I6QoFHAHeojFQ/DeleteTweet",
+            operation: "DeleteTweet",
+            operationId: "nxpZCY2K-I6QoFHAHeojFQ",
+            httpStatus: null,
+            errorSummary: "TimeoutError: signal timed out",
+          },
+        }),
+        { item: tweets[0], index: 0 },
+        true,
+      );
+
+      const secondReport = vi.mocked(vm.error).mock.calls[1][1];
+      expect(secondReport).toMatchObject({
+        statusCode: 401,
+        attempts: 1,
+        networkError: false,
+        deleteFailure: {
+          responseReceived: true,
+          httpStatus: 401,
+          operation: "DeleteTweet",
+        },
+      });
+      const serialized = JSON.stringify(secondReport);
+      for (const secret of [
+        "@alice",
+        "alice@example.com",
+        "SUPERSECRETTOKEN",
+        "0123456789abcdef0123456789abcdef",
+        "secret-ct0-token",
+      ]) {
+        expect(serialized).not.toContain(secret);
+      }
+
+      expect(vm.error).toHaveBeenNthCalledWith(
+        3,
+        AutomationErrorType.x_runJob_deleteTweets_FailedToDelete,
+        expect.objectContaining({
+          statusCode: 200,
+          attempts: 1,
+          errorCodes: [37],
+          deleteFailure: expect.objectContaining({
+            responseReceived: true,
+            httpStatus: 200,
+            operation: "DeleteTweet",
+            errorSummary:
+              "GraphQL error (codes: 37): Authorization: Denied by access control",
+          }),
+        }),
+        { item: tweets[2], index: 2 },
+        true,
+      );
     });
 
     it("should handle database update failure", async () => {
@@ -420,8 +554,57 @@ describe("jobs_delete.ts", () => {
           bodyKeys: null,
           errorCodes: null,
           networkError: false,
+          deleteFailure: {
+            exceptionName: null,
+            timedOut: false,
+            aborted: false,
+            responseReceived: true,
+            requestHostPath:
+              "x.com/i/api/graphql/nxpZCY2K-I6QoFHAHeojFQ/DeleteTweet",
+            operation: "DeleteTweet",
+            operationId: "nxpZCY2K-I6QoFHAHeojFQ",
+            httpStatus: 500,
+            errorSummary: "HTTP 500",
+          },
         },
         expect.objectContaining({ item: expect.any(Object), index: 0 }),
+        true,
+      );
+    });
+
+    it("should report DeleteRetweet operation and not mark deleted when HTTP 200 returns GraphQL errors", async () => {
+      mockElectron.X.deleteRetweetsStart.mockResolvedValue({
+        tweets: [createMockTweetItem({ id: "10", rt: "reposted-10" })],
+      });
+      mockElectron.X.getCookie.mockResolvedValue("ct0-cookie");
+      vi.spyOn(vm, "graphqlDelete").mockResolvedValue(
+        mockDeleteMutationResult(200, {
+          bodyKeys: ["errors"],
+          errorCodes: [144],
+          hasGraphqlErrors: true,
+        }),
+      );
+
+      await DeleteJobs.runJobDeleteRetweets(vm, 0);
+
+      expect(vm.graphqlDelete).toHaveBeenCalledTimes(1);
+      expect(mockElectron.X.deleteTweet).not.toHaveBeenCalled();
+      expect(vm.progress.retweetsDeleted).toBe(0);
+      expect(vm.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_runJob_deleteRetweets_FailedToDelete,
+        expect.objectContaining({
+          statusCode: 200,
+          attempts: 1,
+          errorCodes: [144],
+          deleteFailure: expect.objectContaining({
+            requestHostPath:
+              "x.com/i/api/graphql/ZyZigVsNiFO6v1dEks1eWg/DeleteRetweet",
+            operation: "DeleteRetweet",
+            operationId: "ZyZigVsNiFO6v1dEks1eWg",
+            httpStatus: 200,
+          }),
+        }),
+        expect.objectContaining({ index: 0 }),
         true,
       );
     });
@@ -565,6 +748,18 @@ describe("jobs_delete.ts", () => {
           bodyKeys: null,
           errorCodes: null,
           networkError: false,
+          deleteFailure: {
+            exceptionName: null,
+            timedOut: false,
+            aborted: false,
+            responseReceived: true,
+            requestHostPath:
+              "x.com/i/api/graphql/ZYKSe-w7KEslx3JhSIk5LA/UnfavoriteTweet",
+            operation: "UnfavoriteTweet",
+            operationId: "ZYKSe-w7KEslx3JhSIk5LA",
+            httpStatus: 500,
+            errorSummary: "HTTP 500",
+          },
         },
         expect.objectContaining({ item: expect.any(Object) }),
         true,
@@ -730,6 +925,18 @@ describe("jobs_delete.ts", () => {
           bodyKeys: null,
           errorCodes: null,
           networkError: false,
+          deleteFailure: {
+            exceptionName: null,
+            timedOut: false,
+            aborted: false,
+            responseReceived: true,
+            requestHostPath:
+              "x.com/i/api/graphql/Wlmlj2-xzyS1GN3a6cj-mQ/DeleteBookmark",
+            operation: "DeleteBookmark",
+            operationId: "Wlmlj2-xzyS1GN3a6cj-mQ",
+            httpStatus: 500,
+            errorSummary: "HTTP 500",
+          },
         },
         expect.objectContaining({ item: expect.any(Object) }),
         true,

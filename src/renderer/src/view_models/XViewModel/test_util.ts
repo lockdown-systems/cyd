@@ -1,6 +1,11 @@
 import { vi } from "vitest";
 import { XViewModel } from "./view_model";
 import { State, RunJobsState } from "./types";
+import {
+  normalizeDeleteMutationResult,
+  type DeleteFailureDetail,
+  type XDeleteMutationResult,
+} from "./graphql";
 import type {
   Account,
   XJob,
@@ -206,27 +211,32 @@ export function createMockJobBatch(
 
 /**
  * A delete-mutation result as the webview would have returned it. Defaults to
- * a bare success with no rate-limit headers seen.
+ * a bare result with no rate-limit headers seen.
  */
+export function stubWebviewFetch(
+  webview: { executeJavaScript: (code: string) => Promise<unknown> },
+  fetchImpl: (input: string, init?: RequestInit) => Promise<Response>,
+): void {
+  vi.mocked(webview.executeJavaScript).mockImplementation(
+    async (script: string) => {
+      const fn = new Function("fetch", `return ${script.trim()}`);
+      return await fn(fetchImpl);
+    },
+  );
+}
+
 export function mockDeleteMutationResult(
   status: number,
-  overrides: Partial<{
-    rateLimitRemaining: number | null;
-    rateLimitReset: number | null;
-    retryAfter: number | null;
-    bodyKeys: string[] | null;
-    errorCodes: number[] | null;
-    networkError: boolean;
-  }> = {},
-) {
+  overrides: Partial<
+    Omit<XDeleteMutationResult, "status" | "deleteFailure">
+  > & {
+    deleteFailure?: Partial<DeleteFailureDetail>;
+  } = {},
+): XDeleteMutationResult {
+  const { deleteFailure, ...rest } = overrides;
+  const base = normalizeDeleteMutationResult({ status, ...rest });
   return {
-    status,
-    rateLimitRemaining: null,
-    rateLimitReset: null,
-    retryAfter: null,
-    bodyKeys: null,
-    errorCodes: null,
-    networkError: status === 0,
-    ...overrides,
+    ...base,
+    deleteFailure: { ...base.deleteFailure, ...deleteFailure },
   };
 }
