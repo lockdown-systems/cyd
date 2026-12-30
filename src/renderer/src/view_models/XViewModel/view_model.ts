@@ -254,7 +254,7 @@ export class XViewModel extends BrowserViewModel {
     url: string,
     expectedURLs: (string | RegExp)[] = [],
     redirectOk: boolean = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return RateLimitOps.loadURLWithRateLimit(
       this,
       url,

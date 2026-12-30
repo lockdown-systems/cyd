@@ -31,7 +31,9 @@ export async function archiveSaveTweet(
   }
 
   // Load the URL
-  await vm.loadURLWithRateLimit(tweetItem.url);
+  if (!(await vm.loadURLWithRateLimit(tweetItem.url))) {
+    return false;
+  }
 
   // Check if tweet is already deleted
   let alreadyDeleted = false;

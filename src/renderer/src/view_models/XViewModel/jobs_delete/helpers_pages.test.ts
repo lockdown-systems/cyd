@@ -20,7 +20,7 @@ describe("helpers_pages.ts", () => {
     });
 
     vi.spyOn(vm, "log").mockReturnValue(undefined);
-    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(undefined);
+    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(true);
     vi.spyOn(vm, "waitForSelector").mockResolvedValue(undefined);
     vi.spyOn(vm, "waitForLoadingToFinish").mockResolvedValue(undefined);
     vi.spyOn(vm, "waitForRateLimit").mockResolvedValue(undefined);

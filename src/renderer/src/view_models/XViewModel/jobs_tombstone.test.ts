@@ -21,7 +21,7 @@ describe("jobs_tombstone.ts", () => {
       }),
     });
 
-    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(undefined);
+    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(true);
     vi.spyOn(vm, "waitForSelector").mockResolvedValue(undefined);
     vi.spyOn(vm, "waitForLoadingToFinish").mockResolvedValue(undefined);
     vi.spyOn(vm, "sleep").mockResolvedValue(undefined);

@@ -636,7 +636,8 @@
       },
       "helpers": {
         "checkingLogin": "Checking to see if you're still logged in to your X account...",
-        "buildingArchive": "# I'm building a searchable archive web page in HTML."
+        "buildingArchive": "# I'm building a searchable archive web page in HTML.",
+        "internetDown": "# It looks like your internet connection is down.\n\nI've paused for now. Reconnect to the internet, then click **Resume** to continue."
       },
       "auth": {
         "discoveringProfile": "I'm discovering your username and profile picture...",

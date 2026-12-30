@@ -28,7 +28,7 @@ describe("jobs_delete.ts", () => {
 
     // Setup default mock implementations
     vi.spyOn(vm, "loadBlank").mockResolvedValue(undefined);
-    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(undefined);
+    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(true);
     vi.spyOn(vm, "waitForSelector").mockResolvedValue(undefined);
     vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
     vi.spyOn(vm, "waitForPause").mockResolvedValue(undefined);

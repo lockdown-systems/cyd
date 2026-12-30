@@ -4,6 +4,7 @@ import type { XViewModel } from "./view_model";
 import { XViewModel as XViewModelClass } from "./view_model";
 import { InternetDownError, URLChangedError } from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
+import { translate } from "../../i18n/translator";
 import type { Account } from "../../../../shared_types";
 import { emptyXRateLimitInfo } from "../../../../shared_types";
 
@@ -48,6 +49,12 @@ describe("rate_limit.ts", () => {
       state: "RunJobs",
       loginCompleted: false,
       viewerFetched: false,
+      isPaused: false,
+      instructions: "",
+      t: translate,
+      pause: vi.fn().mockImplementation(() => {
+        mockVM.isPaused = true;
+      }),
       log: vi.fn(),
       sleep: vi.fn().mockResolvedValue(undefined),
       error: vi.fn().mockResolvedValue(undefined),
@@ -85,11 +92,12 @@ describe("rate_limit.ts", () => {
       currentURL = "";
       mockVM.loadURL = vi.fn().mockResolvedValue(undefined);
 
-      await RateLimit.loadURLWithRateLimit(
+      const loaded = await RateLimit.loadURLWithRateLimit(
         mockVM as XViewModel,
         "https://x.com/settings",
       );
 
+      expect(loaded).toBe(false);
       expect(mockVM.error).toHaveBeenCalledTimes(1);
       const [errorType, errorReportData, sensitiveContextData] = vi.mocked(
         mockVM.error!,
@@ -210,11 +218,12 @@ describe("rate_limit.ts", () => {
     });
 
     it("should load URL successfully", async () => {
-      await RateLimit.loadURLWithRateLimit(
+      const loaded = await RateLimit.loadURLWithRateLimit(
         mockVM as XViewModel,
         "https://x.com/test",
       );
 
+      expect(loaded).toBe(true);
       expect(mockVM.loadURL).toHaveBeenCalledWith("https://x.com/test");
     });
 
@@ -227,31 +236,37 @@ describe("rate_limit.ts", () => {
       expect(mockElectronX.isRateLimited).toHaveBeenCalledWith(1);
     });
 
-    it("should handle InternetDownError by emitting cancel event", async () => {
+    it("pauses with reconnect instructions and returns false on InternetDownError without emitting cancel or filing an error report", async () => {
       const internetError = new InternetDownError();
       vi.mocked(mockVM.loadURL!).mockRejectedValueOnce(internetError);
 
-      await RateLimit.loadURLWithRateLimit(
+      const loaded = await RateLimit.loadURLWithRateLimit(
         mockVM as XViewModel,
         "https://x.com/test",
       );
 
-      expect(mockVM.log).toHaveBeenCalledWith(
-        "loadURLWithRateLimit",
-        "internet is down",
+      expect(loaded).toBe(false);
+      expect(mockVM.isPaused).toBe(true);
+      expect(mockVM.instructions).toBe(
+        translate("viewModels.x.helpers.internetDown"),
       );
-      expect(mockVM.emitter?.emit).toHaveBeenCalledWith("cancel-automation-1");
+      expect(mockVM.instructions).toContain("Resume");
+      expect(mockVM.emitter?.emit).not.toHaveBeenCalled();
+      expect(mockVM.error).not.toHaveBeenCalled();
     });
 
     it("should handle other load errors", async () => {
       const genericError = new Error("Load failed");
       vi.mocked(mockVM.loadURL!).mockRejectedValueOnce(genericError);
 
-      await RateLimit.loadURLWithRateLimit(
+      const loaded = await RateLimit.loadURLWithRateLimit(
         mockVM as XViewModel,
         "https://x.com/test",
       );
 
+      expect(loaded).toBe(false);
+      expect(mockVM.isPaused).toBe(false);
+      expect(mockVM.instructions).toBe("");
       expect(mockVM.error).toHaveBeenCalledWith(
         AutomationErrorType.x_loadURLError,
         expect.objectContaining({

@@ -64,7 +64,7 @@ describe("auth.ts", () => {
       log: vi.fn(),
       sleep: vi.fn().mockResolvedValue(undefined),
       error: vi.fn().mockResolvedValue(undefined),
-      loadURLWithRateLimit: vi.fn().mockResolvedValue(undefined),
+      loadURLWithRateLimit: vi.fn().mockResolvedValue(true),
       waitForURL: vi.fn().mockResolvedValue(undefined),
       waitForPause: vi.fn().mockResolvedValue(undefined),
       doesSelectorExist: vi.fn().mockResolvedValue(false),

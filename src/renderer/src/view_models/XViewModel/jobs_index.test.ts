@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as IndexJobs from "./jobs_index";
 import type { XViewModel } from "./view_model";
-import { TimeoutError, URLChangedError } from "../BaseViewModel";
+import {
+  InternetDownError,
+  TimeoutError,
+  URLChangedError,
+} from "../BaseViewModel";
 import { AutomationErrorType } from "../../automation_errors";
+import { translate } from "../../i18n/translator";
 import type { XArchiveStartResponse } from "../../../../shared_types";
 import {
   mockElectronAPI,
@@ -23,7 +28,7 @@ describe("jobs_index.ts", () => {
 
     // Setup default mock implementations
     vi.spyOn(vm, "loadBlank").mockResolvedValue(undefined);
-    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(undefined);
+    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(true);
     vi.spyOn(vm, "waitForSelector").mockResolvedValue(undefined);
     vi.spyOn(vm, "doesSelectorExist").mockResolvedValue(false);
     vi.spyOn(vm, "countSelectorsFound").mockResolvedValue(0);
@@ -577,6 +582,108 @@ describe("jobs_index.ts", () => {
         "https://x.com/test/status/2",
       );
       expect(vm.error).toHaveBeenCalledTimes(1);
+      expect(vm.finishJob).toHaveBeenCalledWith(0);
+    });
+
+    const setupArchiveOutage = (failOnceAtURL: string) => {
+      mockElectron.X.archiveTweetsStart.mockResolvedValue(mockArchiveData);
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      vi.mocked(vm.loadURLWithRateLimit).mockRestore();
+
+      let currentURL = "https://x.com/home";
+      let shouldFail = true;
+      vi.spyOn(vm.webview!, "getURL").mockImplementation(() => currentURL);
+      vi.spyOn(vm, "loadURL").mockImplementation(async (url: string) => {
+        if (shouldFail && url === failOnceAtURL) {
+          shouldFail = false;
+          throw new InternetDownError();
+        }
+        currentURL = url;
+      });
+
+      let releasePause: (() => void) | null = null;
+      vi.spyOn(vm, "waitForPause").mockImplementation(async () => {
+        if (!vm.isPaused) return;
+        await new Promise<void>((resolve) => {
+          releasePause = resolve;
+        });
+      });
+      const origResume = vm.resume.bind(vm);
+      vi.spyOn(vm, "resume").mockImplementation(() => {
+        origResume();
+        releasePause?.();
+        releasePause = null;
+      });
+      return () =>
+        vi.waitFor(() => {
+          expect(releasePause).not.toBeNull();
+        });
+    };
+
+    it("pauses on internet outage without archiving error pages and retries the tweet on resume", async () => {
+      const emitSpy = vi.spyOn(vm.emitter!, "emit");
+      const waitUntilPaused = setupArchiveOutage("https://x.com/test/status/1");
+      const jobPromise = IndexJobs.runJobArchiveTweets(vm, 0);
+      await waitUntilPaused();
+
+      expect(vm.isPaused).toBe(true);
+      expect(vm.instructions).toBe(
+        translate("viewModels.x.helpers.internetDown"),
+      );
+      expect(mockElectron.archive.savePage).not.toHaveBeenCalled();
+      expect(mockElectron.X.archiveTweet).not.toHaveBeenCalled();
+      expect(vm.error).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+      expect(vm.finishJob).not.toHaveBeenCalled();
+
+      vm.resume();
+      await jobPromise;
+
+      expect(vm.isPaused).toBe(false);
+      expect(vm.instructions).toBe(
+        translate("viewModels.x.jobs.index.archiveTweets"),
+      );
+      expect(mockElectron.archive.savePage.mock.calls).toEqual([
+        [1, "/output/path", "tweet_1"],
+        [1, "/output/path", "tweet_2"],
+      ]);
+      expect(mockElectron.X.archiveTweet.mock.calls).toEqual([
+        [1, "1"],
+        [1, "2"],
+      ]);
+      expect(vm.progress.tweetsArchived).toBe(2);
+      expect(vm.error).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+      expect(vm.finishJob).toHaveBeenCalledWith(0);
+    });
+
+    it("pauses and retries instead of finishing prematurely when internet drops on the final tweet", async () => {
+      const waitUntilPaused = setupArchiveOutage("https://x.com/test/status/2");
+      const jobPromise = IndexJobs.runJobArchiveTweets(vm, 0);
+      await waitUntilPaused();
+
+      expect(vm.isPaused).toBe(true);
+      expect(mockElectron.archive.savePage.mock.calls).toEqual([
+        [1, "/output/path", "tweet_1"],
+      ]);
+      expect(mockElectron.X.archiveTweet.mock.calls).toEqual([[1, "1"]]);
+      expect(vm.finishJob).not.toHaveBeenCalled();
+
+      vm.resume();
+      await jobPromise;
+
+      expect(vm.instructions).toBe(
+        translate("viewModels.x.jobs.index.archiveTweets"),
+      );
+      expect(mockElectron.archive.savePage.mock.calls).toEqual([
+        [1, "/output/path", "tweet_1"],
+        [1, "/output/path", "tweet_2"],
+      ]);
+      expect(mockElectron.X.archiveTweet.mock.calls).toEqual([
+        [1, "1"],
+        [1, "2"],
+      ]);
+      expect(vm.error).not.toHaveBeenCalled();
       expect(vm.finishJob).toHaveBeenCalledWith(0);
     });
   });
