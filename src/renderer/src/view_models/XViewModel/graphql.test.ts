@@ -46,7 +46,7 @@ describe("graphql.ts", () => {
       log: vi.fn(),
       sleep: vi.fn().mockResolvedValue(undefined),
       getWebview: vi.fn().mockReturnValue(mockWebview),
-      loadURLWithRateLimit: vi.fn().mockResolvedValue(undefined),
+      loadURLWithRateLimit: vi.fn().mockResolvedValue(true),
     };
   });
 

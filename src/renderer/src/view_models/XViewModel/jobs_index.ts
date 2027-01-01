@@ -393,6 +393,13 @@ export async function runJobArchiveTweets(
         "failed to save tweet",
         archiveStartResponse.items[i].tweetID,
       ]);
+      if (vm.isPaused) {
+        await vm.waitForPause();
+        if (!vm.isPaused) {
+          vm.instructions = vm.t("viewModels.x.jobs.index.archiveTweets");
+          i--;
+        }
+      }
     }
   }
 

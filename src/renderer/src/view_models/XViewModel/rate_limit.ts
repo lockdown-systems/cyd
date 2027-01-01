@@ -32,7 +32,7 @@ export async function loadURLWithRateLimit(
   url: string,
   expectedURLs: (string | RegExp)[] = [],
   redirectOk: boolean = false,
-): Promise<void> {
+): Promise<boolean> {
   vm.log("loadURLWithRateLimit", [url, expectedURLs, redirectOk]);
 
   while (true) {
@@ -46,7 +46,8 @@ export async function loadURLWithRateLimit(
     } catch (e) {
       if (e instanceof InternetDownError) {
         vm.log("loadURLWithRateLimit", "internet is down");
-        vm.emitter?.emit(`cancel-automation-${vm.account.id}`);
+        vm.instructions = vm.t("viewModels.x.helpers.internetDown");
+        vm.pause();
       } else {
         const certFields = await buildCertFailureFields(e, url);
         await vm.error(
@@ -61,7 +62,7 @@ export async function loadURLWithRateLimit(
           },
         );
       }
-      break;
+      return false;
     }
 
     // Did the URL change?
@@ -92,7 +93,7 @@ export async function loadURLWithRateLimit(
           false,
           e,
         );
-        break;
+        return false;
       }
       // Check if the URL has changed, ignoring query strings
       // e.g. a change from https://x.com/login to https://x.com/login?mx=2 is ok
@@ -124,7 +125,7 @@ export async function loadURLWithRateLimit(
               "loadURLWithRateLimit",
               `UNEXPECTED, URL change to ${vm.webview?.getURL()}, but ignoring because canceled`,
             );
-            break;
+            return false;
           }
 
           vm.log(
@@ -161,6 +162,6 @@ export async function loadURLWithRateLimit(
 
     // Finished successfully so break out of the loop
     vm.log("loadURLWithRateLimit", "finished loading URL");
-    break;
+    return true;
   }
 }

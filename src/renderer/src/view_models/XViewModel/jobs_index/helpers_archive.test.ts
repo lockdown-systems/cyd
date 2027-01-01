@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as IndexHelpers from "./index";
 import type { XViewModel } from "../view_model";
-import { TimeoutError } from "../../BaseViewModel";
+import { InternetDownError, TimeoutError } from "../../BaseViewModel";
+import { AutomationErrorType } from "../../../automation_errors";
+import { translate } from "../../../i18n/translator";
 import type { XTweetItemArchive } from "../../../../../shared_types";
 import {
   mockElectronAPI,
@@ -21,7 +23,7 @@ describe("helpers_archive.ts", () => {
     });
 
     // Setup default mock implementations
-    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(undefined);
+    vi.spyOn(vm, "loadURLWithRateLimit").mockResolvedValue(true);
     vi.spyOn(vm, "waitForSelector").mockResolvedValue(undefined);
     vi.spyOn(vm, "doesSelectorExist").mockResolvedValue(false);
     vi.spyOn(vm, "sleep").mockResolvedValue(undefined);
@@ -199,6 +201,55 @@ describe("helpers_archive.ts", () => {
       // The raw error rides along so BaseViewModel can merge its
       // sensitive payload (full paths) into sensitiveContextData.
       expect(call[4]).toBeInstanceOf(Error);
+    });
+
+    it("pauses and returns false without saving or marking archived on internet outage", async () => {
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      vi.mocked(vm.loadURLWithRateLimit).mockRestore();
+      vi.spyOn(vm, "loadURL").mockRejectedValueOnce(new InternetDownError());
+      const emitSpy = vi.spyOn(vm.emitter!, "emit");
+
+      const result = await IndexHelpers.archiveSaveTweet(
+        vm,
+        "/output/path",
+        mockTweetItem,
+      );
+
+      expect(result).toBe(false);
+      expect(vm.isPaused).toBe(true);
+      expect(vm.instructions).toBe(
+        translate("viewModels.x.helpers.internetDown"),
+      );
+      expect(mockElectron.archive.savePage).not.toHaveBeenCalled();
+      expect(mockElectron.X.archiveTweet).not.toHaveBeenCalled();
+      expect(vm.progress.tweetsArchived).toBe(0);
+      expect(vm.progress.newTweetsArchived).toBe(0);
+      expect(vm.error).not.toHaveBeenCalled();
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+
+    it("reports x_loadURLError without saving or marking archived on non-outage load failure", async () => {
+      mockElectron.archive.isPageAlreadySaved.mockResolvedValue(false);
+      vi.mocked(vm.loadURLWithRateLimit).mockRestore();
+      vi.spyOn(vm, "loadURL").mockRejectedValueOnce(
+        new Error("ERR_CONNECTION_TIMED_OUT"),
+      );
+
+      const result = await IndexHelpers.archiveSaveTweet(
+        vm,
+        "/output/path",
+        mockTweetItem,
+      );
+
+      expect(result).toBe(false);
+      expect(vm.isPaused).toBe(false);
+      expect(vm.error).toHaveBeenCalledWith(
+        AutomationErrorType.x_loadURLError,
+        expect.objectContaining({ url: mockTweetItem.url }),
+        expect.any(Object),
+      );
+      expect(mockElectron.archive.savePage).not.toHaveBeenCalled();
+      expect(mockElectron.X.archiveTweet).not.toHaveBeenCalled();
     });
 
     it("should handle errors when updating database", async () => {
