@@ -209,20 +209,42 @@ const streamArchive = async (
   return new Promise<void>((resolve, reject) => {
     const streamWriter = fs.createWriteStream(filename);
     let settled = false;
-    const fail = (error: unknown) => {
-      if (settled) {
-        return;
-      }
+    let finished = false;
+    let failed = false;
+    let failureError: unknown;
+
+    const settleReject = (error: unknown) => {
+      if (settled) return;
       settled = true;
-      streamWriter.destroy();
       reject(withArchiveDiagnostics(error, "write", filename));
+    };
+
+    const fail = (error: unknown) => {
+      if (settled || failed) return;
+      failed = true;
+      failureError = error;
+      if (streamWriter.closed) {
+        settleReject(error);
+      } else {
+        // Wait for "close" so EMFILE retries do not race a still-open FD.
+        streamWriter.destroy();
+      }
     };
 
     streamWriter.on("error", fail);
     streamWriter.on("finish", () => {
-      if (!settled) {
+      finished = true;
+    });
+    // Wait for "close" (not "finish") so the OS FD is released before resolving.
+    streamWriter.on("close", () => {
+      if (settled) return;
+      if (failed) {
+        settleReject(failureError);
+      } else if (finished) {
         settled = true;
         resolve();
+      } else {
+        settleReject(new Error("Archive write stream closed before finishing"));
       }
     });
 
