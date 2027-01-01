@@ -1,7 +1,10 @@
 import type { XViewModel } from "../view_model";
 import { AutomationErrorType } from "../../../automation_errors";
 import { formatError } from "../../../util";
-import type { XDeleteMutationResult } from "../graphql";
+import {
+  normalizeDeleteMutationResult,
+  type XDeleteMutationResult,
+} from "../graphql";
 
 // The Following button on a followed account. X names it
 // data-testid="<userID>-unfollow", one per account on the following list, so
@@ -33,14 +36,11 @@ export async function deleteContentGetCookie(
   return ct0;
 }
 
-/**
- * What the last delete attempt saw, attached to the failure report so a
- * 5xx report can distinguish "X is down" from "you are rate limited" from
- * "X rejected this specific tweet". The observation fields come straight
- * from the mutation result; only the summary fields (status and attempt
- * count) are added here. Contains keys and codes only, never response
- * bodies or tokens.
- */
+export const MAX_DELETE_ATTEMPTS = 3;
+
+// Diagnostics from the final delete attempt, attached to error reports.
+// Contains structured failure metadata, keys, and codes only — never
+// credentials or full GraphQL bodies.
 export type DeleteFailureDiagnostics = Pick<
   XDeleteMutationResult,
   | "rateLimitRemaining"
@@ -49,18 +49,38 @@ export type DeleteFailureDiagnostics = Pick<
   | "bodyKeys"
   | "errorCodes"
   | "networkError"
+  | "deleteFailure"
 > & {
-  /** HTTP status of the final attempt, or 0 if the fetch never got one. */
+  // HTTP status of the final attempt, or 0 if no response was received.
   statusCode: number;
-  /** Total attempts made, including the first (not just retries). */
   attempts: number;
 };
 
-/**
- * Execute a delete operation with retry logic and rate limit handling
- * @returns Object with success flag, final status code, and diagnostics from
- *   the final attempt
- */
+// Definitive rejections that retrying cannot fix: GraphQL errors on 200,
+// non-transient 4xx (excluding 408 timeout and 429 rate limit), or no webview.
+export function isNonTransientDeleteFailure(
+  result: XDeleteMutationResult,
+): boolean {
+  if (result.status === 200 && result.hasGraphqlErrors) {
+    return true;
+  }
+  if (
+    result.status >= 400 &&
+    result.status < 500 &&
+    result.status !== 408 &&
+    result.status !== 429
+  ) {
+    return true;
+  }
+  return (
+    result.status === 0 &&
+    result.deleteFailure.exceptionName === "WebviewUnavailable"
+  );
+}
+
+// Retries transient failures (timeouts, network errors, 408, 5xx) up to
+// MAX_DELETE_ATTEMPTS, waits out 429 rate limits, and stops immediately on
+// non-transient rejections.
 export async function deleteContentRetryLoop(
   vm: XViewModel,
   deleteFunction: () => Promise<XDeleteMutationResult>,
@@ -74,7 +94,7 @@ export async function deleteContentRetryLoop(
   let attempts = 0;
   let lastResult: XDeleteMutationResult | null = null;
 
-  for (let tries = 0; tries < 3; tries++) {
+  for (let tries = 0; tries < MAX_DELETE_ATTEMPTS; tries++) {
     // Pause if the previous delete left little quota in the window
     vm.rateLimitInfo = await window.electron.X.isRateLimited(vm.account.id);
     if (vm.rateLimitInfo.isRateLimited) {
@@ -86,7 +106,7 @@ export async function deleteContentRetryLoop(
     lastResult = result;
     statusCode = result.status;
 
-    if (statusCode === 200) {
+    if (statusCode === 200 && !result.hasGraphqlErrors) {
       success = true;
       break;
     } else if (statusCode === 429) {
@@ -94,15 +114,35 @@ export async function deleteContentRetryLoop(
       vm.rateLimitInfo = await window.electron.X.isRateLimited(vm.account.id);
       await vm.waitForRateLimit();
       tries = 0; // Reset tries after rate limit
+    } else if (isNonTransientDeleteFailure(result)) {
+      // Definitive rejection (4xx, GraphQL error, or missing webview): do not retry
+      vm.log("deleteContentRetryLoop", [
+        "non-transient delete failure",
+        {
+          statusCode,
+          operation: result.deleteFailure.operation,
+          exceptionName: result.deleteFailure.exceptionName,
+          errorSummary: result.deleteFailure.errorSummary,
+        },
+      ]);
+      break;
     } else {
-      // Sleep 1 second and try again
+      // Transient failure (network error, timeout, 408, 5xx): retry up to MAX_DELETE_ATTEMPTS
       vm.log("deleteContentRetryLoop", [
         "statusCode",
         statusCode,
         "failed to delete, try #",
         tries,
+        {
+          exceptionName: result.deleteFailure.exceptionName,
+          timedOut: result.deleteFailure.timedOut,
+          aborted: result.deleteFailure.aborted,
+          errorSummary: result.deleteFailure.errorSummary,
+        },
       ]);
-      await vm.sleep(1000);
+      if (tries < MAX_DELETE_ATTEMPTS - 1) {
+        await vm.sleep(1000);
+      }
     }
   }
 
@@ -118,6 +158,9 @@ export async function deleteContentRetryLoop(
       bodyKeys: lastResult?.bodyKeys ?? null,
       errorCodes: lastResult?.errorCodes ?? null,
       networkError: lastResult?.networkError ?? statusCode === 0,
+      deleteFailure:
+        lastResult?.deleteFailure ??
+        normalizeDeleteMutationResult(statusCode).deleteFailure,
     },
   };
 }

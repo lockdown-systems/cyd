@@ -1,5 +1,5 @@
 import type { XViewModel } from "../view_model";
-import type { XDeleteMutationResult } from "../graphql";
+import { parseDeleteRequestUrl, type XDeleteMutationResult } from "../graphql";
 
 // The GraphQL mutations the delete jobs issue, keyed by operation name. Each
 // carries the identifier X rotates whenever it redeploys, and the referrer its
@@ -75,10 +75,29 @@ export async function sendXDeleteMutation(
     await window.electron.X.getObservedGraphqlQueryIDs(vm.account.id),
   );
 
-  return await vm.graphqlDelete(
+  const result = await vm.graphqlDelete(
     ct0,
     operation.url,
     operation.referrer,
     JSON.stringify({ variables, queryId: operation.queryID }),
   );
+
+  if (
+    !result.deleteFailure.requestHostPath ||
+    !result.deleteFailure.operation
+  ) {
+    return {
+      ...result,
+      deleteFailure: {
+        ...result.deleteFailure,
+        requestHostPath:
+          result.deleteFailure.requestHostPath ??
+          parseDeleteRequestUrl(operation.url).requestHostPath,
+        operation: result.deleteFailure.operation ?? name,
+        operationId: result.deleteFailure.operationId ?? operation.queryID,
+      },
+    };
+  }
+
+  return result;
 }
